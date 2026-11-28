@@ -99,7 +99,8 @@ internal fun MainActivity.refreshIsland() {
 }
 
 internal fun MainActivity.updateStatus() {
-    clock.text = SimpleDateFormat("EEEE h:mm a", Locale.getDefault())
+    // A side bar is narrow: the clock shows just the time, with am/pm on its own line.
+    clock.text = SimpleDateFormat(if (barIsVertical()) "h:mm\na" else "EEEE h:mm a", Locale.getDefault())
         .format(Date()).replace("AM", "am").replace("PM", "pm")
     refreshIsland()
 
@@ -116,7 +117,7 @@ internal fun MainActivity.updateStatus() {
     }
 
     val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-    status.text = headphones()?.let { "♪ $it" } ?: ""
+    status.text = headphones()?.let { if (barIsVertical()) "♪" else "♪ $it" } ?: ""
     status.visibility = if (status.text.isEmpty()) View.GONE else View.VISIBLE
     sampleBatteryCurrent(bm)
     refreshBarIcons(bm)

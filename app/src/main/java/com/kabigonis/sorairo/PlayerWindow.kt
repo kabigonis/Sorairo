@@ -458,7 +458,8 @@ internal fun MainActivity.updateNowPlaying() {
     } else {
         song.text = title
         song.setTextColor(if (playing) pal.cFg else pal.cDim)
-        song.visibility = View.VISIBLE
+        // the title needs a wide bar; a side bar keeps just the visualizer
+        song.visibility = if (barIsVertical()) View.GONE else View.VISIBLE
         vis.visibility = View.VISIBLE
         vis.color = if (playing) pal.cGreen else pal.cDim
         vis.playing = playing

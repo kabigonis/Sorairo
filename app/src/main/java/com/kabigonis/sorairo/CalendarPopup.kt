@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import android.widget.LinearLayout
@@ -51,18 +52,34 @@ internal fun MainActivity.anchorDialogToTop(
     w.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
     w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
     val lp = w.attributes
-    lp.y = barBottomY()
-    if (anchor != null && panelWidth > 0) {
-        // centred under the icon that opened it, kept on screen
-        w.setGravity(Gravity.TOP or Gravity.START)
-        val loc = IntArray(2)
-        anchor.getLocationOnScreen(loc)
-        val screenW = resources.displayMetrics.widthPixels
-        val cx = loc[0] + anchor.width / 2
-        lp.x = (cx - panelWidth / 2).coerceIn(dp(8), maxOf(dp(8), screenW - panelWidth - dp(8)))
+    val dock = barDock()
+    var slideX = 0f
+    var slideY = -dp(10).toFloat()
+    if (dock == DOCK_TOP) {
+        lp.y = barBottomY()
+        if (anchor != null && panelWidth > 0) {
+            // centred under the icon that opened it, kept on screen
+            w.setGravity(Gravity.TOP or Gravity.START)
+            val loc = IntArray(2)
+            anchor.getLocationOnScreen(loc)
+            val screenW = resources.displayMetrics.widthPixels
+            val cx = loc[0] + anchor.width / 2
+            lp.x = (cx - panelWidth / 2).coerceIn(dp(8), maxOf(dp(8), screenW - panelWidth - dp(8)))
+        } else {
+            w.setGravity(Gravity.TOP or horizontal)
+            if (horizontal == Gravity.END) lp.x = sideMarginPx
+        }
     } else {
-        w.setGravity(Gravity.TOP or horizontal)
-        if (horizontal == Gravity.END) lp.x = sideMarginPx
+        // Bar docked at the bottom or a side: the popup opens beside it once its size is known (below).
+        w.setGravity(Gravity.TOP or Gravity.START)
+        lp.x = 0
+        lp.y = 0
+        slideY = 0f
+        when (dock) {
+            DOCK_BOTTOM -> slideY = dp(10).toFloat()
+            DOCK_LEFT -> slideX = -dp(10).toFloat()
+            else -> slideX = dp(10).toFloat()
+        }
     }
     lp.dimAmount = 0f
     w.attributes = lp
@@ -78,11 +95,71 @@ internal fun MainActivity.anchorDialogToTop(
         }
     }
     // short slide-and-fade in, like the Omarchy popups
-    w.decorView.apply {
-        alpha = 0f
-        translationY = -dp(10).toFloat()
-        animate().alpha(1f).translationY(0f).setDuration(170).start()
+    val decor = w.decorView
+    decor.alpha = 0f
+    decor.translationX = slideX
+    decor.translationY = slideY
+    val show = { decor.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(170).start() }
+    if (dock == DOCK_TOP) {
+        show()
+    } else {
+        decor.whenLaidOut {
+            placeBesideBar(w, dock, anchor)
+            show()
+        }
     }
+}
+
+/** Runs [block] once the view has a size (immediately if it already has one). */
+private fun View.whenLaidOut(block: () -> Unit) {
+    if (isLaidOut && width > 0 && height > 0) {
+        block()
+        return
+    }
+    viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
+        override fun onGlobalLayout() {
+            if (width <= 0 || height <= 0) return
+            viewTreeObserver.removeOnGlobalLayoutListener(this)
+            block()
+        }
+    })
+}
+
+/** Places a popup next to a bar docked at the bottom, left or right, lined up with the icon that opened it. */
+private fun MainActivity.placeBesideBar(w: android.view.Window, dock: Int, anchor: View?) {
+    val rect = barRect() ?: return
+    val decor = w.decorView
+    val pw = decor.width
+    val ph = decor.height
+    val dm = resources.displayMetrics
+    val a = anchor ?: (if (clockInitialized) clock else null)
+    val cx: Int
+    val cy: Int
+    if (a != null && a.isShown) {
+        val loc = IntArray(2)
+        a.getLocationOnScreen(loc)
+        cx = loc[0] + a.width / 2
+        cy = loc[1] + a.height / 2
+    } else {
+        cx = rect.centerX()
+        cy = rect.centerY()
+    }
+    val lp = w.attributes
+    when (dock) {
+        DOCK_BOTTOM -> {
+            lp.x = (cx - pw / 2).coerceIn(dp(8), maxOf(dp(8), dm.widthPixels - pw - dp(8)))
+            lp.y = rect.top - ph - dp(4)
+        }
+        DOCK_LEFT -> {
+            lp.x = rect.right + dp(4)
+            lp.y = (cy - ph / 2).coerceIn(dp(8), maxOf(dp(8), dm.heightPixels - ph - dp(8)))
+        }
+        else -> {
+            lp.x = rect.left - pw - dp(4)
+            lp.y = (cy - ph / 2).coerceIn(dp(8), maxOf(dp(8), dm.heightPixels - ph - dp(8)))
+        }
+    }
+    w.attributes = lp
 }
 
 internal fun MainActivity.showCalendarPopup() {
