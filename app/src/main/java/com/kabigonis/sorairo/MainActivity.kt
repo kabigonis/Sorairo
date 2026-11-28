@@ -547,6 +547,8 @@ class MainActivity : AppCompatActivity() {
                     e1.y - e2.y > dp(80) && vy < -800 && abs(vx) < abs(vy)
                 ) {
                     if (touchDownStartedInCurrentQueue()) return false
+                    // a drag that starts on the bar is moving the bar, not opening the drawer
+                    if (barContainsScreenPoint(e1.rawX, e1.rawY)) return false
                     openDrawer()
                     return true
                 }
@@ -801,6 +803,13 @@ class MainActivity : AppCompatActivity() {
         val music = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            // Side bar: the title does not fit, so a tap on the visualizer plays/pauses and pops the title out.
+            setOnClickListener { v ->
+                if (barIsVertical()) {
+                    togglePlay()
+                    showBarFlyout(song.text.toString(), v)
+                }
+            }
         }
         wsLabels.clear()
         for (i in 0..4) {
@@ -838,6 +847,10 @@ class MainActivity : AppCompatActivity() {
         status = txt(13f, p.cFg).apply {
             setPadding(dp(10), dp(8), dp(10), dp(8))
             visibility = View.GONE
+            // Side bar: only the note glyph fits, so a tap pops the device name out.
+            setOnClickListener { v ->
+                if (barIsVertical()) headphones()?.let { showBarFlyout("♪ $it", v) }
+            }
         }
         // Legacy text view, kept off-screen: the battery now lives in the icon row.
         battText = txt(13f, p.cFg)
@@ -881,8 +894,9 @@ class MainActivity : AppCompatActivity() {
         bar.addView(iconBar, FrameLayout.LayoutParams(0, -1))
         bar.finishSetup()
         // Floating bar: inset 12dp from the sides (lined up with the window borders) and 6dp from the top.
-        content.addView(bar, LinearLayout.LayoutParams(-1, dp(34)).apply { setMargins(dp(12), dp(6), dp(12), 0) })
-        content.addView(moveHint, LinearLayout.LayoutParams(-1, dp(22)).apply { leftMargin = dp(12); rightMargin = dp(12) })
+        // The bar and the workspaces ('body') share 'content'; applyBarDock puts the bar on the saved edge.
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(moveHint, LinearLayout.LayoutParams(-1, dp(22)).apply { leftMargin = dp(12); rightMargin = dp(12) })
 
         // ---- workspaces ----
         pager = ViewPager2(this).apply {
@@ -906,7 +920,8 @@ class MainActivity : AppCompatActivity() {
                 }
             })
         }
-        content.addView(pager, LinearLayout.LayoutParams(-1, 0, 1f))
+        body.addView(pager, LinearLayout.LayoutParams(-1, 0, 1f))
+        registerBarDock(content, bar, body)
 
         val home = HomeLayer(this)
         home.addView(content, FrameLayout.LayoutParams(-1, -1))

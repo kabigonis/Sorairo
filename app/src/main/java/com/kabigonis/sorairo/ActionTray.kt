@@ -34,6 +34,9 @@ private val actionTooltipWindows = WeakHashMap<MainActivity, PopupWindow>()
 private val actionTooltipCallbacks = WeakHashMap<MainActivity, Runnable>()
 private val actionTrayExpanded = WeakHashMap<MainActivity, Boolean>()
 private val actionTrayRows = WeakHashMap<MainActivity, LinearLayout>()
+/** Width (dp) of the free tap zone beside the sudo glyph that opens or folds the tray options. */
+internal const val TRAY_TAP_ZONE_DP = 48
+
 private val actionTrayGrowLeft = WeakHashMap<MainActivity, Boolean>()
 
 /**
@@ -45,8 +48,11 @@ private class TrayItem(
     val glyph: OmarchyGlyph,
     val hit: android.widget.FrameLayout,
     private val fullWidth: Int,
-    private val slide: Float
+    private val slide: Float,
+    private val crossSize: Int
 ) {
+    /** True while the tray is a vertical column (bar docked left or right): items grow in height, not width. */
+    var vertical = false
     var progress = 0f
         private set
     var shown = false
@@ -54,19 +60,26 @@ private class TrayItem(
     private var anim: ValueAnimator? = null
 
     private fun apply() {
-        val w = (fullWidth * progress).toInt()
+        val s = (fullWidth * progress).toInt()
+        val w = if (vertical) crossSize else s
+        val h = if (vertical) s else crossSize
         val lp = hit.layoutParams
-        if (lp != null && lp.width != w) {
+        if (lp != null && (lp.width != w || lp.height != h)) {
             lp.width = w
+            lp.height = h
             hit.layoutParams = lp
         }
         hit.alpha = progress
-        hit.translationY = (1f - progress) * slide
+        hit.translationX = if (vertical) (1f - progress) * slide else 0f
+        hit.translationY = if (vertical) 0f else (1f - progress) * slide
         val sc = 0.88f + 0.12f * progress
         hit.scaleX = sc
         hit.scaleY = sc
         hit.visibility = if (progress <= 0f && !shown) View.GONE else View.VISIBLE
     }
+
+    /** Re-applies the current size after the tray changed orientation. */
+    fun relayout() = apply()
 
     fun snap(show: Boolean) {
         anim?.cancel()
@@ -110,7 +123,7 @@ internal fun MainActivity.createOmarchyActionTray(): View {
         gravity = Gravity.CENTER_VERTICAL
         // Free space beside the glyphs: tapping it opens/folds the options. It sits on the outer side
         // (setOmarchyTrayGrowLeft moves it when the tray changes sides).
-        setPadding(dp(16), 0, 0, 0)
+        setPadding(dp(TRAY_TAP_ZONE_DP), 0, 0, 0)
         isClickable = true
         setOnClickListener { toggleOmarchyActionTray() }
         setOnHoverListener { _, event ->
@@ -132,7 +145,7 @@ internal fun MainActivity.createOmarchyActionTray(): View {
             contentDescription = label()
             addView(icon, android.widget.FrameLayout.LayoutParams(dp(14), dp(16), Gravity.CENTER))
         }
-        val item = TrayItem(glyph, hit, dp(22), dp(4).toFloat())
+        val item = TrayItem(glyph, hit, dp(22), dp(4).toFloat(), dp(30))
         hit.setOnClickListener {
             if (item.progress < 0.6f) return@setOnClickListener
             icon.animate().cancel()
@@ -185,8 +198,23 @@ internal fun MainActivity.setOmarchyTrayGrowLeft(growLeft: Boolean) {
     row.removeAllViews()
     val ordered = if (growLeft) items.values.toList() else items.values.toList().asReversed()
     ordered.forEach { row.addView(it.hit) }
-    val extra = dp(16)
-    row.setPadding(if (growLeft) extra else 0, 0, if (growLeft) 0 else extra, 0)
+    val extra = dp(TRAY_TAP_ZONE_DP)
+    if (row.orientation == LinearLayout.VERTICAL) {
+        row.setPadding(0, if (growLeft) extra else 0, 0, if (growLeft) 0 else extra)
+    } else {
+        row.setPadding(if (growLeft) extra else 0, 0, if (growLeft) 0 else extra, 0)
+    }
+}
+
+/** Lays the tray out as a column (bar docked left or right) or a row (top or bottom). */
+internal fun MainActivity.setOmarchyTrayVertical(vertical: Boolean) {
+    val row = actionTrayRows[this] ?: return
+    val items = actionTrayItems[this] ?: return
+    row.orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+    row.gravity = if (vertical) Gravity.CENTER_HORIZONTAL else Gravity.CENTER_VERTICAL
+    items.values.forEach { it.vertical = vertical }
+    setOmarchyTrayGrowLeft(actionTrayGrowLeft[this] != false)
+    items.values.forEach { it.relayout() }
 }
 
 internal fun MainActivity.revealOmarchyActionTray() {

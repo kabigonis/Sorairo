@@ -1,20 +1,28 @@
 package com.kabigonis.sorairo
 
+import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.RectF
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import java.util.WeakHashMap
 import kotlin.math.abs
 
-// The top bar is a set of movable modules, like Waybar's modules-left / modules-center / modules-right.
+// The bar can be docked to any screen edge (see BarDock.kt): long-press an empty part of the bar and drag it
+// to the edge you want. Docked left or right it becomes a vertical column and every module runs along
+// the vertical axis instead; the zones then mean top / centre / bottom.
+// The bar is a set of movable modules, like Waybar's modules-left / modules-center / modules-right.
 // Long-press ANY module and slide it: guide lines show the three zones and the centre line, the other
 // modules glide out of the way, and the layout is remembered. In the centre zone the clock stays exactly
 // centred and the other centre modules hang off it; without a clock the centre group is centred as a whole.
@@ -56,9 +64,17 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
     private var zones: List<MutableList<String>> = defaultZones()
     private val overlay = GuideOverlay()
 
+    /** True while the bar is docked to the left or right edge: modules then run top to bottom. */
+    var vertical = false
+        private set
+
     private var dragId: String? = null
     private var dragStartTx = 0f
     private var dragDownX = 0f
+    private var dockPending = false
+    private var dockDragging = false
+    private var dockTarget = DOCK_TOP
+    private var dockOverlay: DockOverlay? = null
     private var activeZone = ZONE_CENTER
     private var pendingId: String? = null
     private var downTime = 0L
@@ -70,6 +86,7 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
     private var trayGrowLeft = true
     private val slop = ViewConfiguration.get(act).scaledTouchSlop
     private val longPress = Runnable { pendingId?.let { startDrag(it) } }
+    private val dockLongPress = Runnable { if (dockPending) startDockDrag() }
 
     private var elastic: Pair<String, TextView>? = null
 
@@ -80,7 +97,56 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
 
     fun addModule(id: String, view: View, w: Int = LayoutParams.WRAP_CONTENT, h: Int = LayoutParams.WRAP_CONTENT) {
         modules[id] = view
-        addView(view, LayoutParams(w, h, Gravity.START or Gravity.CENTER_VERTICAL))
+        addView(view, LayoutParams(w, h, moduleGravity()))
+    }
+
+    private fun moduleGravity(): Int =
+        if (vertical) Gravity.TOP or Gravity.CENTER_HORIZONTAL else Gravity.START or Gravity.CENTER_VERTICAL
+
+    /**
+     * Switches the bar between a horizontal strip (top / bottom dock) and a vertical column (left / right dock).
+     * The modules keep their zones and order; only the axis and a few module internals change.
+     */
+    fun setVertical(v: Boolean, refresh: Boolean = true) {
+        if (v == vertical) return
+        vertical = v
+        for ((id, view) in modules) {
+            view.animate().cancel()
+            view.translationX = 0f
+            view.translationY = 0f
+            val lp = view.layoutParams as LayoutParams
+            lp.gravity = moduleGravity()
+            if (id == MOD_TRAY) {
+                lp.width = if (v) act.dp(30) else ViewGroup.LayoutParams.WRAP_CONTENT
+                lp.height = if (v) ViewGroup.LayoutParams.WRAP_CONTENT else act.dp(30)
+            }
+            view.layoutParams = lp
+        }
+        (modules[MOD_WS] as? LinearLayout)?.orientation = if (v) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        (modules[MOD_MUSIC] as? LinearLayout)?.let { m ->
+            m.orientation = if (v) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            for (i in 0 until m.childCount) {
+                val c = m.getChildAt(i)
+                if (c is VisualizerView) {
+                    val clp = c.layoutParams as? LinearLayout.LayoutParams ?: continue
+                    clp.marginStart = if (v) 0 else act.dp(14)
+                    clp.marginEnd = if (v) 0 else act.dp(8)
+                    clp.topMargin = if (v) act.dp(6) else 0
+                    clp.bottomMargin = if (v) act.dp(6) else 0
+                    c.layoutParams = clp
+                }
+            }
+        }
+        (modules[MOD_CLOCK] as? TextView)?.let { c ->
+            c.gravity = if (v) Gravity.CENTER_HORIZONTAL else (Gravity.TOP or Gravity.START)
+            c.setPadding(act.dp(if (v) 4 else 10), act.dp(8), act.dp(if (v) 4 else 10), act.dp(8))
+        }
+        act.setOmarchyTrayVertical(v)
+        if (refresh) {
+            act.updateStatus()
+            applyTrayDirection(force = true)
+        }
+        requestLayout()
     }
 
     /** Call once every module is added: restores the saved layout and adds the guide-line overlay. */
@@ -125,16 +191,32 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
 
     private fun dp(v: Int): Float = act.dp(v).toFloat()
 
-    private fun present(id: String): Boolean {
-        val v = modules[id] ?: return false
-        return v.visibility != View.GONE && v.width > 0
+    /** Length of the bar along its main axis (width when horizontal, height when vertical). */
+    private val total: Float get() = (if (vertical) height else width).toFloat()
+
+    private fun sizeOf(v: View): Float = (if (vertical) v.height else v.width).toFloat()
+
+    private fun startOf(v: View): Float = if (vertical) v.top + v.translationY else v.left + v.translationX
+
+    private fun posOf(v: View): Float = if (vertical) v.translationY else v.translationX
+
+    private fun setPos(v: View, p: Float) {
+        if (vertical) v.translationY = p else v.translationX = p
     }
 
-    private fun widthOf(id: String): Float = if (present(id)) modules.getValue(id).width.toFloat() else 0f
+    private fun along(ev: MotionEvent): Float = if (vertical) ev.y else ev.x
+
+    private fun present(id: String): Boolean {
+        val v = modules[id] ?: return false
+        return v.visibility != View.GONE && v.width > 0 && v.height > 0
+    }
+
+    private fun widthOf(id: String): Float = if (present(id)) sizeOf(modules.getValue(id)) else 0f
 
     /** Space between the right edge of [a] and the left edge of its right-hand neighbour [b]; negative = overlap
      *  (the clock, tray and globe boxes carry invisible slack around their glyphs). */
     private fun gap(a: String, b: String): Float = when {
+        vertical -> 0f
         (a == MOD_CLOCK && b == MOD_TRAY) || (a == MOD_TRAY && b == MOD_CLOCK) -> -dp(4)
         (a == MOD_CLOCK && b == MOD_GLOBE) || (a == MOD_GLOBE && b == MOD_CLOCK) -> -dp(8)
         a == MOD_TRAY || b == MOD_TRAY || a == MOD_GLOBE || b == MOD_GLOBE -> -dp(3)
@@ -144,7 +226,7 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
     /** Left edge of each present module for the given zone lists. */
     private fun targets(lists: List<List<String>>): HashMap<String, Float> {
         val res = HashMap<String, Float>()
-        val w = width.toFloat()
+        val w = total
 
         var cur = 0f
         var prev: String? = null
@@ -209,7 +291,7 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
     }
 
     private fun place(animate: Boolean) {
-        if (width == 0) return
+        if (total == 0f) return
         val t = targets(zones)
         val now = SystemClock.uptimeMillis()
         if (animate) settleUntil = now + 220L
@@ -218,10 +300,13 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
             if (id == dragId) continue
             val x = t[id] ?: continue
             if (settling) {
-                if (abs(v.translationX - x) > 0.5f) v.animate().translationX(x).setDuration(180L).start()
-            } else if (v.translationX != x) {
+                if (abs(posOf(v) - x) > 0.5f) {
+                    val a = v.animate()
+                    (if (vertical) a.translationY(x) else a.translationX(x)).setDuration(180L).start()
+                }
+            } else if (posOf(v) != x) {
                 v.animate().cancel()
-                v.translationX = x
+                setPos(v, x)
             }
         }
     }
@@ -239,6 +324,7 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
      */
     private fun fitElastic() {
         val (id, tv) = elastic ?: return
+        if (vertical) return
         if (!present(id) || tv.visibility == View.GONE || tv.width == 0) return
         val t = targets(zones)
         val left = t[id] ?: return
@@ -287,16 +373,19 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
 
     private fun moduleAt(x: Float, y: Float): String? {
         for ((id, v) in modules) {
-            if (v.visibility == View.GONE || v.width == 0) continue
+            if (v.visibility == View.GONE || v.width == 0 || v.height == 0) continue
             val l = v.left + v.translationX
-            if (x >= l && x <= l + v.width && y >= v.top && y <= v.bottom) return id
+            val t = v.top + v.translationY
+            if (x >= l && x <= l + v.width && y >= t && y <= t + v.height) return id
         }
         return null
     }
 
     private fun cancelPending() {
         removeCallbacks(longPress)
+        removeCallbacks(dockLongPress)
         pendingId = null
+        dockPending = false
     }
 
     private fun superDispatch(ev: MotionEvent): Boolean = super.dispatchTouchEvent(ev)
@@ -311,25 +400,42 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
                 lastX = ev.x
                 lastY = ev.y
                 pendingId = moduleAt(ev.x, ev.y)
-                if (pendingId != null) postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+                val delay = ViewConfiguration.getLongPressTimeout().toLong()
+                if (pendingId != null) {
+                    postDelayed(longPress, delay)
+                } else {
+                    // empty part of the bar: a long press lifts the whole bar so it can be docked to an edge
+                    dockPending = true
+                    postDelayed(dockLongPress, delay + 150L)
+                }
             }
             MotionEvent.ACTION_MOVE -> {
                 lastX = ev.x
                 lastY = ev.y
-                if (dragId != null) {
-                    moveDrag(ev.x)
+                if (dockDragging) {
+                    moveDockDrag(ev.rawX, ev.rawY)
                     return true
                 }
-                if (pendingId != null && (abs(ev.x - downX) > slop || abs(ev.y - downY) > slop)) cancelPending()
+                if (dragId != null) {
+                    moveDrag(along(ev))
+                    return true
+                }
+                if ((pendingId != null || dockPending) &&
+                    (abs(ev.x - downX) > slop || abs(ev.y - downY) > slop)
+                ) cancelPending()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 cancelPending()
+                if (dockDragging) {
+                    finishDockDrag()
+                    return true
+                }
                 if (dragId != null) {
                     finishDrag()
                     return true
                 }
             }
-            else -> if (dragId != null) return true
+            else -> if (dragId != null || dockDragging) return true
         }
         return superDispatch(ev)
     }
@@ -338,8 +444,8 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
         val v = modules[id] ?: return
         pendingId = null
         dragId = id
-        dragStartTx = v.translationX
-        dragDownX = lastX
+        dragStartTx = posOf(v)
+        dragDownX = if (vertical) lastY else lastX
         parent?.requestDisallowInterceptTouchEvent(true)
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         // Tell the children the touch is over so a tap/press on the glyph doesn't also fire.
@@ -357,11 +463,11 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
     private fun moveDrag(x: Float) {
         val id = dragId ?: return
         val v = modules[id] ?: return
-        val w = v.width.toFloat()
-        val tx = (dragStartTx + x - dragDownX).coerceIn(0f, (width - w).coerceAtLeast(0f))
-        v.translationX = tx
+        val w = sizeOf(v)
+        val tx = (dragStartTx + x - dragDownX).coerceIn(0f, (total - w).coerceAtLeast(0f))
+        setPos(v, tx)
         val cx = tx + w / 2f
-        val mid = width / 2f
+        val mid = total / 2f
         val zone = when {
             abs(cx - mid) <= dp(SNAP_DP) -> ZONE_CENTER
             cx < mid -> ZONE_LEFT
@@ -418,25 +524,33 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
         override fun onDraw(c: Canvas) {
             val id = dragId ?: return
             val p = act.pal
-            val w = width.toFloat()
-            val h = height.toFloat()
-            val mid = w / 2f
+            val vert = vertical
+            val aLen = if (vert) height.toFloat() else width.toFloat()
+            val cLen = if (vert) width.toFloat() else height.toFloat()
+            val mid = aLen / 2f
             val snap = dp(SNAP_DP)
             val accent = p.cAccent or (0xFF shl 24)
 
+            fun band(a0: Float, a1: Float, paint: Paint) {
+                if (vert) c.drawRect(0f, a0, cLen, a1, paint) else c.drawRect(a0, 0f, a1, cLen, paint)
+            }
+            fun line(a: Float) {
+                if (vert) c.drawLine(0f, a, cLen, a, stroke) else c.drawLine(a, 0f, a, cLen, stroke)
+            }
+
             // zone shading: the zone the module would join is lit
-            val edges = floatArrayOf(0f, (mid - snap).coerceAtLeast(0f), (mid + snap).coerceAtMost(w), w)
+            val edges = floatArrayOf(0f, (mid - snap).coerceAtLeast(0f), (mid + snap).coerceAtMost(aLen), aLen)
             for (z in 0..2) {
                 fill.color = withAlpha(accent, if (z == activeZone) 0x30 else 0x0E)
-                c.drawRect(edges[z], 0f, edges[z + 1], h, fill)
+                band(edges[z], edges[z + 1], fill)
             }
 
             // zone dividers (dashed)
             stroke.strokeWidth = dp(1)
             stroke.pathEffect = DashPathEffect(floatArrayOf(dp(4), dp(4)), 0f)
             stroke.color = withAlpha(p.cDim or (0xFF shl 24), 0x99)
-            c.drawLine(edges[1], 0f, edges[1], h, stroke)
-            c.drawLine(edges[2], 0f, edges[2], h, stroke)
+            line(edges[1])
+            line(edges[2])
 
             // centre guide: solid and bright while the module is in the centre zone
             if (activeZone == ZONE_CENTER) {
@@ -448,15 +562,174 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
                 stroke.strokeWidth = dp(1)
                 stroke.color = withAlpha(accent, 0xAA)
             }
-            c.drawLine(mid, 0f, mid, h, stroke)
+            line(mid)
 
             // outline of the lifted module
             val v = modules[id] ?: return
-            val l = v.left + v.translationX
+            val s0 = startOf(v)
             stroke.pathEffect = null
             stroke.strokeWidth = dp(1)
             stroke.color = withAlpha(p.cFg or (0xFF shl 24), 0xCC)
-            c.drawRect(l, v.top.toFloat() + dp(2), l + v.width, v.bottom.toFloat() - dp(2), stroke)
+            if (vert) {
+                c.drawRect(v.left.toFloat() + dp(2), s0, v.right.toFloat() - dp(2), s0 + v.height, stroke)
+            } else {
+                c.drawRect(s0, v.top.toFloat() + dp(2), s0 + v.width, v.bottom.toFloat() - dp(2), stroke)
+            }
+        }
+    }
+
+    // ---- dock drag: long-press an empty part of the bar, then slide it to the edge you want ----
+
+    private fun startDockDrag() {
+        dockPending = false
+        dockDragging = true
+        dockTarget = act.barDock()
+        parent?.requestDisallowInterceptTouchEvent(true)
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        val cancel = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, lastX, lastY, 0)
+        superDispatch(cancel)
+        cancel.recycle()
+        animate().cancel()
+        animate().alpha(0.45f).setDuration(120L).start()
+        val ov = DockOverlay()
+        ov.target = dockTarget
+        dockOverlay = ov
+        ov.alpha = 0f
+        act.findViewById<ViewGroup>(android.R.id.content)?.addView(ov, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        ov.animate().alpha(1f).setDuration(180L).start()
+    }
+
+    private fun moveDockDrag(rawX: Float, rawY: Float) {
+        val ov = dockOverlay ?: return
+        val loc = IntArray(2)
+        ov.getLocationOnScreen(loc)
+        val x = rawX - loc[0]
+        val y = rawY - loc[1]
+        val w = ov.width.toFloat()
+        val h = ov.height.toFloat()
+        // distance to top, bottom, left, right edge: the nearest one is the target
+        val d = floatArrayOf(y, h - y, x, w - x)
+        var best = 0
+        for (i in 1..3) if (d[i] < d[best]) best = i
+        if (best != dockTarget) {
+            dockTarget = best
+            ov.target = best
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            ov.invalidate()
+        }
+    }
+
+    private fun finishDockDrag() {
+        val target = dockTarget
+        dockDragging = false
+        dockOverlay?.let { ov ->
+            ov.animate().cancel()
+            ov.animate().alpha(0f).setDuration(180L).withEndAction { (ov.parent as? ViewGroup)?.removeView(ov) }.start()
+        }
+        dockOverlay = null
+        animate().cancel()
+        animate().alpha(1f).setDuration(140L).start()
+        // Re-parent after this touch event has finished, not in the middle of it.
+        if (target != act.barDock()) act.handler.post { act.setBarDock(target) }
+    }
+
+    /** Full-screen preview while the bar is lifted: the four edges and a ghost of the bar at the nearest one. */
+    private inner class DockOverlay : View(act) {
+        // The target edge; changing it glides the highlight and the ghost bar to the new edge.
+        var target = DOCK_TOP
+            set(v) {
+                if (field == v) return
+                field = v
+                glideToTarget()
+            }
+        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        private val strength = floatArrayOf(0f, 0f, 0f, 0f) // how strongly each edge is highlighted (0..1)
+        private val ghost = RectF()
+        private var labelAlpha = 1f
+        private var ready = false
+        private var glide: ValueAnimator? = null
+
+        init {
+            isClickable = false
+            isFocusable = false
+        }
+
+        private fun withAlpha(color: Int, a: Int) = (color and 0x00FFFFFF) or (a shl 24)
+
+        /** Where the ghost of the bar sits when docked at [d]. */
+        private fun ghostFor(d: Int, out: RectF) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val thick = dp(BAR_SIDE_DP)
+            val bh = dp(BAR_H_DP)
+            when (d) {
+                DOCK_TOP -> out.set(dp(12), dp(6), w - dp(12), dp(6) + bh)
+                DOCK_BOTTOM -> out.set(dp(12), h - dp(6) - bh, w - dp(12), h - dp(6))
+                DOCK_LEFT -> out.set(dp(6), dp(6), dp(6) + thick, h - dp(6))
+                else -> out.set(w - dp(6) - thick, dp(6), w - dp(6), h - dp(6))
+            }
+        }
+
+        private fun glideToTarget() {
+            if (!ready) return // first draw snaps to the target
+            // Crossfade only: the old edge fades out and the new one fades in. Nothing slides or resizes.
+            val fromStrength = strength.copyOf()
+            glide?.cancel()
+            glide = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 220L
+                interpolator = DecelerateInterpolator(1.4f)
+                addUpdateListener {
+                    val t = it.animatedValue as Float
+                    for (i in 0..3) strength[i] = fromStrength[i] + ((if (i == target) 1f else 0f) - fromStrength[i]) * t
+                    labelAlpha = 0.25f + 0.75f * t
+                    invalidate()
+                }
+                start()
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            glide?.cancel()
+            super.onDetachedFromWindow()
+        }
+
+        override fun onDraw(c: Canvas) {
+            val p = act.pal
+            val accent = p.cAccent or (0xFF shl 24)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val strip = dp(56)
+            if (!ready && width > 0) {
+                ready = true
+                for (i in 0..3) strength[i] = if (i == target) 1f else 0f
+            }
+
+            for (d in 0..3) {
+                fill.color = withAlpha(accent, 0x14 + ((0x50 - 0x14) * strength[d]).toInt())
+                when (d) {
+                    DOCK_TOP -> c.drawRect(0f, 0f, w, strip, fill)
+                    DOCK_BOTTOM -> c.drawRect(0f, h - strip, w, h, fill)
+                    DOCK_LEFT -> c.drawRect(0f, 0f, strip, h, fill)
+                    else -> c.drawRect(w - strip, 0f, w, h, fill)
+                }
+            }
+
+            // ghost of the bar at each edge, faded in or out by how strongly that edge is selected
+            stroke.strokeWidth = dp(2)
+            for (d in 0..3) {
+                if (strength[d] <= 0.01f) continue
+                ghostFor(d, ghost)
+                fill.color = withAlpha(accent, (0x22 * strength[d]).toInt())
+                c.drawRect(ghost, fill)
+                stroke.color = withAlpha(accent, (0xFF * strength[d]).toInt())
+                c.drawRect(ghost, stroke)
+            }
+
+            label.color = withAlpha(accent, (0xFF * labelAlpha).toInt())
+            label.textSize = dp(14)
+            c.drawText("dock ${dockName(target)}", w / 2f, h / 2f, label)
         }
     }
 }

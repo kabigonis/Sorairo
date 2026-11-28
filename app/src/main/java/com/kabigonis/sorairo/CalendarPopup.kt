@@ -1,12 +1,19 @@
 package com.kabigonis.sorairo
 
+import android.animation.ValueAnimator
 import android.content.Intent
+import android.graphics.Rect
+import android.os.Build
+import kotlin.math.abs
+import android.view.animation.DecelerateInterpolator
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -50,19 +57,100 @@ internal fun MainActivity.anchorDialogToTop(
     WindowCompat.setDecorFitsSystemWindows(w, false)
     w.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
     w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+    // The popup moves itself out of the keyboard's way (below). ADJUST_RESIZE (with decor-fits off) makes the system
+    // report the keyboard height to this window; ADJUST_NOTHING hides it, which is why the keyboard covered popups.
+    w.setSoftInputMode(
+        (w.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+    )
     val lp = w.attributes
-    lp.y = barBottomY()
-    if (anchor != null && panelWidth > 0) {
-        // centred under the icon that opened it, kept on screen
-        w.setGravity(Gravity.TOP or Gravity.START)
-        val loc = IntArray(2)
-        anchor.getLocationOnScreen(loc)
-        val screenW = resources.displayMetrics.widthPixels
-        val cx = loc[0] + anchor.width / 2
-        lp.x = (cx - panelWidth / 2).coerceIn(dp(8), maxOf(dp(8), screenW - panelWidth - dp(8)))
+    val dock = barDock()
+    val root = findViewById<View>(android.R.id.content)
+    val rl = IntArray(2)
+    root.getLocationOnScreen(rl)
+    val rootLeft = rl[0]
+    val rootTop = rl[1]
+    val rootRight = rl[0] + root.width
+    val rootBottom = rl[1] + root.height
+    val margin = dp(8)
+    var imeH = 0
+    var slideX = 0f
+    var slideY = -dp(10).toFloat()
+    var refit: ((Int, Int) -> Unit)? = null
+    if (dock == DOCK_TOP) {
+        lp.y = barBottomY()
+        if (anchor != null && panelWidth > 0) {
+            // centred under the icon that opened it, kept on screen
+            w.setGravity(Gravity.TOP or Gravity.START)
+            val loc = IntArray(2)
+            anchor.getLocationOnScreen(loc)
+            val screenW = resources.displayMetrics.widthPixels
+            val cx = loc[0] + anchor.width / 2
+            lp.x = (cx - panelWidth / 2).coerceIn(dp(8), maxOf(dp(8), screenW - panelWidth - dp(8)))
+        } else {
+            w.setGravity(Gravity.TOP or horizontal)
+            if (horizontal == Gravity.END) lp.x = sideMarginPx
+        }
+        // keep clear of the keyboard: move up until it fits
+        val baseY = lp.y
+        refit = { _, ph -> lp.y = minOf(baseY, rootBottom - imeH - ph - margin).coerceAtLeast(margin) }
     } else {
-        w.setGravity(Gravity.TOP or horizontal)
-        if (horizontal == Gravity.END) lp.x = sideMarginPx
+        // Bar docked at the bottom or a side. The popup is placed exactly on the first frame (no jump), and if it
+        // does not fit it is moved up until it does. Later size changes glide (see the move animation below).
+        val rect = barRect()
+        val a = anchor ?: (if (clockInitialized) clock else null)
+        val al = IntArray(2)
+        val haveA = a != null && a.isShown
+        if (haveA) a!!.getLocationOnScreen(al)
+        val gap = dp(10)
+        if (dock == DOCK_BOTTOM) {
+            // Pinned by its bottom edge just above the bar, so a popup that changes height (World Clock: clocks <->
+            // globe) simply grows upward and never needs to be re-positioned. The keyboard pushes it up.
+            w.setGravity(Gravity.BOTTOM or Gravity.START)
+            val displayH = if (Build.VERSION.SDK_INT >= 30) {
+                windowManager.maximumWindowMetrics.bounds.height()
+            } else {
+                resources.displayMetrics.heightPixels
+            }
+            val baseBottom = displayH - ((rect?.top ?: (rootBottom - dp(BAR_H_DP))) - gap)
+            val place = { pw: Int, _: Int ->
+                val x = when {
+                    anchor != null && panelWidth > 0 && haveA -> al[0] + anchor.width / 2 - pw / 2
+                    horizontal == Gravity.END -> rootRight - pw - sideMarginPx
+                    else -> rootLeft + (root.width - pw) / 2
+                }
+                lp.x = x.coerceIn(margin, maxOf(margin, rootRight - pw - margin))
+                lp.y = maxOf(baseBottom, imeH + margin)
+            }
+            val decor0 = w.decorView
+            val wSpec = if (lp.width > 0) View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY)
+            else View.MeasureSpec.makeMeasureSpec(maxOf(0, root.width - 2 * margin), View.MeasureSpec.AT_MOST)
+            decor0.measure(wSpec, View.MeasureSpec.makeMeasureSpec(maxOf(0, root.height - 2 * margin), View.MeasureSpec.AT_MOST))
+            place(decor0.measuredWidth, decor0.measuredHeight)
+            refit = place
+            slideY = dp(10).toFloat()
+        } else {
+            w.setGravity(Gravity.TOP or Gravity.START)
+            val place = { pw: Int, ph: Int ->
+                val x = if (dock == DOCK_LEFT) {
+                    (rect?.right ?: dp(BAR_SIDE_DP)) + gap
+                } else {
+                    (rect?.left ?: (rootRight - dp(BAR_SIDE_DP))) - pw - gap
+                }
+                // level with the icon that opened it; moved up if it would run off the screen
+                val y = if (haveA) al[1] - dp(6) else (rect?.top ?: margin)
+                lp.x = x.coerceIn(margin, maxOf(margin, rootRight - pw - margin))
+                lp.y = y.coerceIn(rootTop + margin, maxOf(rootTop + margin, rootBottom - imeH - ph - margin))
+            }
+            val decor0 = w.decorView
+            val wSpec = if (lp.width > 0) View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY)
+            else View.MeasureSpec.makeMeasureSpec(maxOf(0, root.width - 2 * margin), View.MeasureSpec.AT_MOST)
+            decor0.measure(wSpec, View.MeasureSpec.makeMeasureSpec(maxOf(0, root.height - 2 * margin), View.MeasureSpec.AT_MOST))
+            place(decor0.measuredWidth, decor0.measuredHeight)
+            refit = place
+            slideX = if (dock == DOCK_LEFT) -dp(10).toFloat() else dp(10).toFloat()
+            slideY = 0f
+        }
     }
     lp.dimAmount = 0f
     w.attributes = lp
@@ -78,11 +166,114 @@ internal fun MainActivity.anchorDialogToTop(
         }
     }
     // short slide-and-fade in, like the Omarchy popups
-    w.decorView.apply {
-        alpha = 0f
-        translationY = -dp(10).toFloat()
-        animate().alpha(1f).translationY(0f).setDuration(170).start()
+    val decor = w.decorView
+    decor.alpha = 0f
+    decor.translationX = slideX
+    decor.translationY = slideY
+    decor.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(170).start()
+    // If the real size turns out different from the measured one (or changes later, e.g. a list swapping for a
+    // globe), or the keyboard comes or goes, fit the popup again.
+    val fitState = PopupFitState()
+    fitStates[dialog] = fitState
+    var moveAnim: ValueAnimator? = null
+    var lastTargetY = lp.y
+    val applyFit: () -> Unit = {
+        val fit = refit
+        if (fit != null && dialog.isShowing && decor.width > 0 && decor.height > 0) {
+            val ox = lp.x
+            val curY = lp.y // may be mid-glide
+            // while the window animates to a new size, fit against the size it is heading to
+            val ph = if (fitState.hintH > 0) fitState.hintH else decor.height
+            fit(decor.width, ph)
+            val ty = lp.y
+            lp.y = curY
+            if (lp.x != ox) w.attributes = lp
+            if (abs(ty - lastTargetY) >= dp(3)) {
+                // glide to the new position instead of jumping; only restarted when the target really changes
+                lastTargetY = ty
+                moveAnim?.cancel()
+                moveAnim = ValueAnimator.ofInt(curY, ty).apply {
+                    duration = 220L
+                    interpolator = DecelerateInterpolator(1.5f)
+                    addUpdateListener {
+                        if (dialog.isShowing) {
+                            lp.y = it.animatedValue as Int
+                            w.attributes = lp
+                        }
+                    }
+                    start()
+                }
+            }
+        }
     }
+    fitState.refit = applyFit
+    if (refit != null) {
+        var lastW = -1
+        var lastH = -1
+        decor.viewTreeObserver.addOnGlobalLayoutListener {
+            // ignore 1-2px size wobble so a popup can never chase its own tail
+            if (abs(decor.width - lastW) > dp(2) || abs(decor.height - lastH) > dp(2)) {
+                lastW = decor.width
+                lastH = decor.height
+                applyFit()
+            }
+        }
+        // The keyboard height: from the window insets, or (if this build does not report them to a popup) from how
+        // much of the display the visible frame has lost. Checked a few times a second so it never depends on a
+        // callback firing.
+        val visible = Rect()
+        val displayH = if (Build.VERSION.SDK_INT >= 30) {
+            windowManager.maximumWindowMetrics.bounds.height()
+        } else {
+            resources.displayMetrics.heightPixels
+        }
+        val readIme: () -> Int = {
+            val fromInsets = ViewCompat.getRootWindowInsets(decor)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+            decor.getWindowVisibleDisplayFrame(visible)
+            val lost = displayH - visible.bottom
+            if (fromInsets > 0) fromInsets else if (lost > dp(120)) lost else 0
+        }
+        // Keyboard height changes of a few px are measurement noise, not a real change: ignore them (a 1px flicker
+        // here re-fitted the popup twice a second and made it shiver). Opening and closing always pass through.
+        val setIme: (Int) -> Unit = { h ->
+            if ((h == 0) != (imeH == 0) || abs(h - imeH) >= dp(8)) {
+                imeH = h
+                applyFit()
+            }
+        }
+        val poll = object : Runnable {
+            override fun run() {
+                if (!dialog.isShowing) return
+                setIme(readIme())
+                decor.postDelayed(this, 80L)
+            }
+        }
+        decor.postDelayed(poll, 120L)
+        ViewCompat.setOnApplyWindowInsetsListener(decor) { _, insets ->
+            // Use the same combined reading as the poll. Reading only the insets here made the two disagree on builds
+            // that report 0 to a popup, and they overwrote each other's value (the popup bobbed up and down).
+            val fromInsets = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            decor.getWindowVisibleDisplayFrame(visible)
+            val lost = displayH - visible.bottom
+            setIme(if (fromInsets > 0) fromInsets else if (lost > dp(120)) lost else 0)
+            insets
+        }
+    }
+}
+
+/** Per-popup fit state: [hintH] is the height the popup is animating to (0 = use its real height). */
+private class PopupFitState {
+    var hintH = 0
+    var refit: (() -> Unit)? = null
+}
+
+private val fitStates = java.util.WeakHashMap<AlertDialog, PopupFitState>()
+
+/** Tells the popup the height it is about to animate to, so it is positioned for that size at once. */
+internal fun setPopupHeightHint(dialog: AlertDialog?, h: Int) {
+    val st = fitStates[dialog ?: return] ?: return
+    st.hintH = h
+    st.refit?.invoke()
 }
 
 internal fun MainActivity.showCalendarPopup() {
@@ -95,7 +286,7 @@ internal fun MainActivity.showCalendarPopup() {
 
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(20), dp(18), dp(20), dp(14))
+        setPadding(dp(18), dp(16), dp(18), dp(12))
         background = box(p.cBg or (0xFF shl 24), p.cBlue)
     }
 
@@ -106,7 +297,7 @@ internal fun MainActivity.showCalendarPopup() {
     }
     head.addView(CalendarIconView(this, p.cBlue), LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(12) })
     head.addView(
-        txt(30f, p.cBlue, today.month.getDisplayName(TextStyle.FULL, loc) + " " + today.dayOfMonth)
+        txt(32f, p.cBlue, today.month.getDisplayName(TextStyle.FULL, loc) + " " + today.dayOfMonth)
             .apply { setTypeface(typeface, Typeface.BOLD) }
     )
     root.addView(head, LinearLayout.LayoutParams(-1, -2))
@@ -134,7 +325,7 @@ internal fun MainActivity.showCalendarPopup() {
     root.addView(grid, LinearLayout.LayoutParams(-1, -2))
     val monthLabel = txt(11f, p.cDim, "").apply { gravity = Gravity.CENTER }
 
-    fun cell(text: String, color: Int, size: Float, weight: Float, h: Int = 34): TextView =
+    fun cell(text: String, color: Int, size: Float, weight: Float, h: Int = 38): TextView =
         txt(size, color, text).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, dp(h), weight)
@@ -144,28 +335,34 @@ internal fun MainActivity.showCalendarPopup() {
         grid.removeAllViews()
         monthLabel.text = (shown.month.getDisplayName(TextStyle.FULL, loc) + " " + shown.year).uppercase(loc)
         val hdr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        hdr.addView(cell("W", p.cDim, 10f, 0.8f, 26))
+        hdr.addView(cell("W", p.cDim, 11f, 0.8f, 26))
+        hdr.addView(View(this), LinearLayout.LayoutParams(dp(1), dp(26)))
         for (i in 0..6) {
             val name = wf.firstDayOfWeek.plus(i.toLong()).getDisplayName(TextStyle.SHORT, loc).uppercase(loc).take(3)
-            hdr.addView(cell(name, p.cDim, 10f, 1f, 26))
+            hdr.addView(cell(name, p.cDim, 11f, 1f, 26))
         }
         grid.addView(hdr, LinearLayout.LayoutParams(-1, -2))
         val start = calendarGridStart(shown, wf.firstDayOfWeek)
         for (r in 0 until 6) {
             val rowStart = start.plusDays(r * 7L)
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(cell(rowStart.get(wf.weekOfYear()).toString(), p.cDim and 0x00FFFFFF or (0x99 shl 24), 10f, 0.8f))
+            row.addView(cell(rowStart.get(wf.weekOfYear()).toString(), p.cDim and 0x00FFFFFF or (0xAA shl 24), 11f, 0.8f))
+            // thin divider between the week numbers and the dates
+            row.addView(
+                View(this).apply { setBackgroundColor(p.cDim and 0x00FFFFFF or (0x55 shl 24)) },
+                LinearLayout.LayoutParams(dp(1), dp(24)).apply { gravity = Gravity.CENTER_VERTICAL }
+            )
             for (c in 0 until 7) {
                 val d = rowStart.plusDays(c.toLong())
                 val inMonth = YearMonth.from(d) == shown
                 val weekend = d.dayOfWeek == DayOfWeek.SATURDAY || d.dayOfWeek == DayOfWeek.SUNDAY
                 val color = when {
-                    !inMonth -> p.cDim and 0x00FFFFFF or (0x66 shl 24)
-                    weekend -> p.cDim
+                    !inMonth -> p.cDim and 0x00FFFFFF or (0x80 shl 24)
+                    weekend -> p.cFg and 0x00FFFFFF or (0xB4 shl 24)
                     else -> p.cFg
                 }
-                row.addView(cell(d.dayOfMonth.toString(), color, 13f, 1f).apply {
-                    if (d == today) background = box(Color.TRANSPARENT, p.cDim)
+                row.addView(cell(d.dayOfMonth.toString(), color, 16f, 1f).apply {
+                    if (d == today) background = box(Color.TRANSPARENT, p.cBlue)
                 })
             }
             grid.addView(row, LinearLayout.LayoutParams(-1, -2))

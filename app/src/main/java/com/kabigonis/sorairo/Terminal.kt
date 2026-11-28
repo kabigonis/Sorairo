@@ -215,7 +215,8 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
             "help" -> listOf(
                 "  help           this list",
                 "  clear          clear screen",
-                "  barreset       put the top bar modules back (long-press a module to move it)",
+                "  barreset       put the bar modules back and dock it on top (long-press a module to move it)",
+                "  bar <edge>     dock the bar: top|bottom|left|right (or long-press an empty part of it and drag)",
                 "  fetch          refresh system info",
                 "  panel <mode>   set bottom window: monitor/player",
                 "  layout <name>  set layout: dwindle/master/columns/rows",
@@ -256,7 +257,15 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
                 "  <app name>     launch (fuzzy match)"
             ).forEach { say(it) }
             "clear" -> sb.clear()
-            "barreset" -> { resetBarLayout(); say("top bar layout reset", p.cGreen) }
+            "barreset" -> { resetBarLayout(); setBarDock(DOCK_TOP); say("bar layout reset", p.cGreen) }
+            "bar" -> {
+                val edge = dockFromName(arg)
+                when {
+                    arg.isEmpty() -> say("bar dock: ${dockName(barDock())}  (bar top|bottom|left|right)", p.cGreen)
+                    edge != null -> { setBarDock(edge); say("bar docked ${dockName(edge)}", p.cGreen) }
+                    else -> say("usage: bar top|bottom|left|right", p.cDim)
+                }
+            }
             "fetch", "fastfetch", "neofetch" -> refreshFetch(ws)
             "layout" -> {
                 if (arg.isEmpty()) say("layout: ${layoutModeFor(ws)}", p.cGreen)
