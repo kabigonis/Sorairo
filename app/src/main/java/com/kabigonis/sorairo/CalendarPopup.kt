@@ -6,7 +6,9 @@ import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -50,8 +52,22 @@ internal fun MainActivity.anchorDialogToTop(
     WindowCompat.setDecorFitsSystemWindows(w, false)
     w.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
     w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+    // The popup moves itself out of the keyboard's way (below), so the system must not pan or resize it.
+    w.setSoftInputMode(
+        (w.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+    )
     val lp = w.attributes
     val dock = barDock()
+    val root = findViewById<View>(android.R.id.content)
+    val rl = IntArray(2)
+    root.getLocationOnScreen(rl)
+    val rootLeft = rl[0]
+    val rootTop = rl[1]
+    val rootRight = rl[0] + root.width
+    val rootBottom = rl[1] + root.height
+    val margin = dp(8)
+    var imeH = 0
     var slideX = 0f
     var slideY = -dp(10).toFloat()
     var refit: ((Int, Int) -> Unit)? = null
@@ -69,22 +85,20 @@ internal fun MainActivity.anchorDialogToTop(
             w.setGravity(Gravity.TOP or horizontal)
             if (horizontal == Gravity.END) lp.x = sideMarginPx
         }
+        // keep clear of the keyboard: move up until it fits
+        val baseY = lp.y
+        refit = { _, ph -> lp.y = minOf(baseY, rootBottom - imeH - ph - margin).coerceAtLeast(margin) }
     } else {
         // Bar docked at the bottom or a side. The popup's size is measured up front, so it is placed exactly
         // on the first frame (no jump), and if it does not fit it is moved up until it does.
         val rect = barRect()
-        val root = findViewById<View>(android.R.id.content)
-        val rl = IntArray(2)
-        root.getLocationOnScreen(rl)
-        val rootLeft = rl[0]
-        val rootTop = rl[1]
-        val rootRight = rl[0] + root.width
-        val rootBottom = rl[1] + root.height
         val a = anchor ?: (if (clockInitialized) clock else null)
         val al = IntArray(2)
         val haveA = a != null && a.isShown
         if (haveA) a!!.getLocationOnScreen(al)
-        val margin = dp(8)
+        // The world clock changes size when you flip between clocks and globe, so it is pinned to the top of the
+        // bar instead of to its icon; that way it never has to hop to a new position.
+        val pinTop = activePopupKind == BarKind.WORLD_CLOCK
         w.setGravity(Gravity.TOP or Gravity.START)
         val place = { pw: Int, ph: Int ->
             val x: Int
@@ -100,15 +114,15 @@ internal fun MainActivity.anchorDialogToTop(
                 }
                 DOCK_LEFT -> {
                     x = (rect?.right ?: dp(BAR_SIDE_DP)) + dp(4)
-                    y = if (haveA) al[1] - dp(6) else (rect?.top ?: margin)
+                    y = if (haveA && !pinTop) al[1] - dp(6) else (rect?.top ?: margin)
                 }
                 else -> {
                     x = (rect?.left ?: (rootRight - dp(BAR_SIDE_DP))) - pw - dp(4)
-                    y = if (haveA) al[1] - dp(6) else (rect?.top ?: margin)
+                    y = if (haveA && !pinTop) al[1] - dp(6) else (rect?.top ?: margin)
                 }
             }
             lp.x = x.coerceIn(margin, maxOf(margin, rootRight - pw - margin))
-            lp.y = y.coerceIn(rootTop + margin, maxOf(rootTop + margin, rootBottom - ph - margin))
+            lp.y = y.coerceIn(rootTop + margin, maxOf(rootTop + margin, rootBottom - imeH - ph - margin))
         }
         val decor0 = w.decorView
         val wSpec = if (lp.width > 0) View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY)
@@ -148,22 +162,34 @@ internal fun MainActivity.anchorDialogToTop(
     decor.translationX = slideX
     decor.translationY = slideY
     decor.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(170).start()
-    // If the real size turns out different from the measured one (or changes later), fit it again.
-    val fit = refit
-    if (fit != null) {
+    // If the real size turns out different from the measured one (or changes later, e.g. a list swapping for a
+    // globe), or the keyboard comes or goes, fit the popup again.
+    val applyFit: () -> Unit = {
+        val fit = refit
+        if (fit != null && dialog.isShowing && decor.width > 0 && decor.height > 0) {
+            val ox = lp.x
+            val oy = lp.y
+            fit(decor.width, decor.height)
+            if (lp.x != ox || lp.y != oy) w.attributes = lp
+        }
+    }
+    if (refit != null) {
         var lastW = -1
         var lastH = -1
         decor.viewTreeObserver.addOnGlobalLayoutListener {
-            val dw = decor.width
-            val dh = decor.height
-            if (dialog.isShowing && dw > 0 && dh > 0 && (dw != lastW || dh != lastH)) {
-                lastW = dw
-                lastH = dh
-                val ox = lp.x
-                val oy = lp.y
-                fit(dw, dh)
-                if (lp.x != ox || lp.y != oy) w.attributes = lp
+            if (decor.width != lastW || decor.height != lastH) {
+                lastW = decor.width
+                lastH = decor.height
+                applyFit()
             }
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(decor) { _, insets ->
+            val h = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            if (h != imeH) {
+                imeH = h
+                applyFit()
+            }
+            insets
         }
     }
 }
