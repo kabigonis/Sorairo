@@ -8,6 +8,8 @@ import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewTreeObserver
+import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
@@ -71,6 +73,9 @@ internal fun MainActivity.applyBarDock(refresh: Boolean) {
     val d = dockViews[this] ?: return
     val dock = barDock()
     val vertical = dock == DOCK_LEFT || dock == DOCK_RIGHT
+    // remember where the bar and the windows are now, so they can glide to the new layout
+    val oldBar = if (refresh) settledScreenRect(d.bar) else null
+    val oldBody = if (refresh) settledScreenRect(d.body) else null
     d.bar.setVertical(vertical, refresh)
     d.content.removeView(d.bar)
     d.content.removeView(d.body)
@@ -95,7 +100,60 @@ internal fun MainActivity.applyBarDock(refresh: Boolean) {
     if (refresh) {
         updateNowPlaying()
         d.content.requestLayout()
+        if (oldBar != null && oldBody != null) animateDockChange(d, oldBar, oldBody)
     }
+}
+
+/** The view's rectangle on screen with any running animation cleared first, or null if it is not laid out. */
+private fun settledScreenRect(v: View): Rect? {
+    v.animate().cancel()
+    v.translationX = 0f
+    v.translationY = 0f
+    v.scaleX = 1f
+    v.scaleY = 1f
+    v.alpha = 1f
+    if (v.width == 0 || v.height == 0) return null
+    val loc = IntArray(2)
+    v.getLocationOnScreen(loc)
+    return Rect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height)
+}
+
+/**
+ * FLIP animation for moving the bar to another edge: once the new layout is measured, the windows start out
+ * stretched over their old rectangle and the bar starts at its old spot, then both glide to the new layout.
+ */
+private fun MainActivity.animateDockChange(d: DockViews, oldBar: Rect, oldBody: Rect) {
+    val vto = d.content.viewTreeObserver
+    vto.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+        override fun onPreDraw(): Boolean {
+            if (d.content.viewTreeObserver.isAlive) d.content.viewTreeObserver.removeOnPreDrawListener(this)
+            val loc = IntArray(2)
+            if (d.body.width == 0 || d.bar.width == 0) return true
+            d.body.getLocationOnScreen(loc)
+            val nbx = loc[0]
+            val nby = loc[1]
+            d.bar.getLocationOnScreen(loc)
+            val nrx = loc[0]
+            val nry = loc[1]
+            val ease = DecelerateInterpolator(1.8f)
+            // windows: from the old rectangle to the new one
+            d.body.pivotX = 0f
+            d.body.pivotY = 0f
+            d.body.scaleX = oldBody.width().toFloat() / d.body.width
+            d.body.scaleY = oldBody.height().toFloat() / d.body.height
+            d.body.translationX = (oldBody.left - nbx).toFloat()
+            d.body.translationY = (oldBody.top - nby).toFloat()
+            d.body.animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
+                .setDuration(340L).setInterpolator(ease).start()
+            // bar: slides in from where it was while its new layout fades in
+            d.bar.translationX = (oldBar.left - nrx).toFloat()
+            d.bar.translationY = (oldBar.top - nry).toFloat()
+            d.bar.alpha = 0.15f
+            d.bar.animate().translationX(0f).translationY(0f).alpha(1f)
+                .setDuration(340L).setInterpolator(ease).start()
+            return true
+        }
+    })
 }
 
 /** The bar's rectangle in screen coordinates, or null before it has been laid out. */

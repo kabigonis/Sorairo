@@ -302,8 +302,12 @@ internal fun MainActivity.showWorldClockPanel() {
         if (endH <= 0 || endH == startH) {
             rlp.height = ViewGroup.LayoutParams.WRAP_CONTENT
             root.layoutParams = rlp
+            setPopupHeightHint(dialog, 0)
             return
         }
+        // position the window for the size it is heading to, once, so it does not wobble while it grows
+        val extra = ((dialog?.window?.decorView?.height ?: startH) - startH).coerceAtLeast(0)
+        setPopupHeightHint(dialog, endH + extra)
         rlp.height = startH
         root.layoutParams = rlp
         resizeAnim = ValueAnimator.ofInt(startH, endH).apply {
@@ -317,6 +321,7 @@ internal fun MainActivity.showWorldClockPanel() {
                 override fun onAnimationEnd(animation: Animator) {
                     rlp.height = ViewGroup.LayoutParams.WRAP_CONTENT
                     root.layoutParams = rlp
+                    if (resizeAnim === animation) setPopupHeightHint(dialog, 0)
                 }
             })
             start()
@@ -975,7 +980,6 @@ internal fun MainActivity.showWorldClockPanel() {
         }
         imm.hideSoftInputFromWindow(input.windowToken, 0)
     }
-    dialog?.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
 
     rows.forEachIndexed { i, r ->
         val delay = 80L + i * 55L

@@ -2,6 +2,7 @@ package com.kabigonis.sorairo
 
 import android.animation.ValueAnimator
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Build
 import android.view.animation.DecelerateInterpolator
 import android.graphics.Color
@@ -55,10 +56,11 @@ internal fun MainActivity.anchorDialogToTop(
     WindowCompat.setDecorFitsSystemWindows(w, false)
     w.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
     w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-    // The popup moves itself out of the keyboard's way (below), so the system must not pan or resize it.
+    // The popup moves itself out of the keyboard's way (below). ADJUST_RESIZE (with decor-fits off) makes the system
+    // report the keyboard height to this window; ADJUST_NOTHING hides it, which is why the keyboard covered popups.
     w.setSoftInputMode(
         (w.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
-            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
     )
     val lp = w.attributes
     val dock = barDock()
@@ -170,21 +172,27 @@ internal fun MainActivity.anchorDialogToTop(
     decor.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(170).start()
     // If the real size turns out different from the measured one (or changes later, e.g. a list swapping for a
     // globe), or the keyboard comes or goes, fit the popup again.
+    val fitState = PopupFitState()
+    fitStates[dialog] = fitState
     var moveAnim: ValueAnimator? = null
+    var lastTargetY = lp.y
     val applyFit: () -> Unit = {
         val fit = refit
         if (fit != null && dialog.isShowing && decor.width > 0 && decor.height > 0) {
             val ox = lp.x
-            val oy = lp.y
-            fit(decor.width, decor.height)
+            val curY = lp.y // may be mid-glide
+            // while the window animates to a new size, fit against the size it is heading to
+            val ph = if (fitState.hintH > 0) fitState.hintH else decor.height
+            fit(decor.width, ph)
             val ty = lp.y
+            lp.y = curY
             if (lp.x != ox) w.attributes = lp
-            if (ty != oy) {
-                // glide to the new position instead of jumping
-                lp.y = oy
+            if (ty != lastTargetY) {
+                // glide to the new position instead of jumping; only restarted when the target really changes
+                lastTargetY = ty
                 moveAnim?.cancel()
-                moveAnim = ValueAnimator.ofInt(oy, ty).apply {
-                    duration = 200L
+                moveAnim = ValueAnimator.ofInt(curY, ty).apply {
+                    duration = 220L
                     interpolator = DecelerateInterpolator(1.5f)
                     addUpdateListener {
                         if (dialog.isShowing) {
@@ -197,6 +205,7 @@ internal fun MainActivity.anchorDialogToTop(
             }
         }
     }
+    fitState.refit = applyFit
     if (refit != null) {
         var lastW = -1
         var lastH = -1
@@ -207,6 +216,33 @@ internal fun MainActivity.anchorDialogToTop(
                 applyFit()
             }
         }
+        // The keyboard height: from the window insets, or (if this build does not report them to a popup) from how
+        // much of the display the visible frame has lost. Checked a few times a second so it never depends on a
+        // callback firing.
+        val visible = Rect()
+        val displayH = if (Build.VERSION.SDK_INT >= 30) {
+            windowManager.maximumWindowMetrics.bounds.height()
+        } else {
+            resources.displayMetrics.heightPixels
+        }
+        val readIme: () -> Int = {
+            val fromInsets = ViewCompat.getRootWindowInsets(decor)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+            decor.getWindowVisibleDisplayFrame(visible)
+            val lost = displayH - visible.bottom
+            if (fromInsets > 0) fromInsets else if (lost > dp(120)) lost else 0
+        }
+        val poll = object : Runnable {
+            override fun run() {
+                if (!dialog.isShowing) return
+                val h = readIme()
+                if (h != imeH) {
+                    imeH = h
+                    applyFit()
+                }
+                decor.postDelayed(this, 80L)
+            }
+        }
+        decor.postDelayed(poll, 120L)
         ViewCompat.setOnApplyWindowInsetsListener(decor) { _, insets ->
             val h = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
             if (h != imeH) {
@@ -216,6 +252,21 @@ internal fun MainActivity.anchorDialogToTop(
             insets
         }
     }
+}
+
+/** Per-popup fit state: [hintH] is the height the popup is animating to (0 = use its real height). */
+private class PopupFitState {
+    var hintH = 0
+    var refit: (() -> Unit)? = null
+}
+
+private val fitStates = java.util.WeakHashMap<AlertDialog, PopupFitState>()
+
+/** Tells the popup the height it is about to animate to, so it is positioned for that size at once. */
+internal fun setPopupHeightHint(dialog: AlertDialog?, h: Int) {
+    val st = fitStates[dialog ?: return] ?: return
+    st.hintH = h
+    st.refit?.invoke()
 }
 
 internal fun MainActivity.showCalendarPopup() {
