@@ -34,8 +34,11 @@ private val actionTooltipWindows = WeakHashMap<MainActivity, PopupWindow>()
 private val actionTooltipCallbacks = WeakHashMap<MainActivity, Runnable>()
 private val actionTrayExpanded = WeakHashMap<MainActivity, Boolean>()
 private val actionTrayRows = WeakHashMap<MainActivity, LinearLayout>()
-/** Width (dp) of the free tap zone beside the sudo glyph that opens or folds the tray options. */
-internal const val TRAY_TAP_ZONE_DP = 48
+/**
+ * Length (dp) of the free tap zone beside the sudo glyph that opens or folds the tray options: as long as all
+ * six option icons side by side (6 x 22 dp), so it is as easy to hit as the options themselves.
+ */
+internal const val TRAY_TAP_ZONE_DP = 132
 
 private val actionTrayGrowLeft = WeakHashMap<MainActivity, Boolean>()
 
