@@ -674,23 +674,15 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
 
         private fun glideToTarget() {
             if (!ready) return // first draw snaps to the target
+            // Crossfade only: the old edge fades out and the new one fades in. Nothing slides or resizes.
             val fromStrength = strength.copyOf()
-            val from = RectF(ghost)
-            val to = RectF()
-            ghostFor(target, to)
             glide?.cancel()
             glide = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 260L
-                interpolator = DecelerateInterpolator(1.6f)
+                duration = 220L
+                interpolator = DecelerateInterpolator(1.4f)
                 addUpdateListener {
                     val t = it.animatedValue as Float
                     for (i in 0..3) strength[i] = fromStrength[i] + ((if (i == target) 1f else 0f) - fromStrength[i]) * t
-                    ghost.set(
-                        from.left + (to.left - from.left) * t,
-                        from.top + (to.top - from.top) * t,
-                        from.right + (to.right - from.right) * t,
-                        from.bottom + (to.bottom - from.bottom) * t
-                    )
                     labelAlpha = 0.25f + 0.75f * t
                     invalidate()
                 }
@@ -712,7 +704,6 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
             if (!ready && width > 0) {
                 ready = true
                 for (i in 0..3) strength[i] = if (i == target) 1f else 0f
-                ghostFor(target, ghost)
             }
 
             for (d in 0..3) {
@@ -725,12 +716,16 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
                 }
             }
 
-            // ghost of the bar, gliding between edges
-            fill.color = withAlpha(accent, 0x22)
-            c.drawRect(ghost, fill)
+            // ghost of the bar at each edge, faded in or out by how strongly that edge is selected
             stroke.strokeWidth = dp(2)
-            stroke.color = accent
-            c.drawRect(ghost, stroke)
+            for (d in 0..3) {
+                if (strength[d] <= 0.01f) continue
+                ghostFor(d, ghost)
+                fill.color = withAlpha(accent, (0x22 * strength[d]).toInt())
+                c.drawRect(ghost, fill)
+                stroke.color = withAlpha(accent, (0xFF * strength[d]).toInt())
+                c.drawRect(ghost, stroke)
+            }
 
             label.color = withAlpha(accent, (0xFF * labelAlpha).toInt())
             label.textSize = dp(14)

@@ -233,14 +233,18 @@ internal fun MainActivity.anchorDialogToTop(
             val lost = displayH - visible.bottom
             if (fromInsets > 0) fromInsets else if (lost > dp(120)) lost else 0
         }
+        // Keyboard height changes of a few px are measurement noise, not a real change: ignore them (a 1px flicker
+        // here re-fitted the popup twice a second and made it shiver). Opening and closing always pass through.
+        val setIme: (Int) -> Unit = { h ->
+            if ((h == 0) != (imeH == 0) || abs(h - imeH) >= dp(8)) {
+                imeH = h
+                applyFit()
+            }
+        }
         val poll = object : Runnable {
             override fun run() {
                 if (!dialog.isShowing) return
-                val h = readIme()
-                if (h != imeH) {
-                    imeH = h
-                    applyFit()
-                }
+                setIme(readIme())
                 decor.postDelayed(this, 80L)
             }
         }
@@ -251,11 +255,7 @@ internal fun MainActivity.anchorDialogToTop(
             val fromInsets = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
             decor.getWindowVisibleDisplayFrame(visible)
             val lost = displayH - visible.bottom
-            val h = if (fromInsets > 0) fromInsets else if (lost > dp(120)) lost else 0
-            if (h != imeH) {
-                imeH = h
-                applyFit()
-            }
+            setIme(if (fromInsets > 0) fromInsets else if (lost > dp(120)) lost else 0)
             insets
         }
     }
