@@ -204,7 +204,7 @@ internal fun MainActivity.showCalendarPopup() {
 
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(20), dp(18), dp(20), dp(14))
+        setPadding(dp(18), dp(16), dp(18), dp(12))
         background = box(p.cBg or (0xFF shl 24), p.cBlue)
     }
 
@@ -215,7 +215,7 @@ internal fun MainActivity.showCalendarPopup() {
     }
     head.addView(CalendarIconView(this, p.cBlue), LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(12) })
     head.addView(
-        txt(30f, p.cBlue, today.month.getDisplayName(TextStyle.FULL, loc) + " " + today.dayOfMonth)
+        txt(32f, p.cBlue, today.month.getDisplayName(TextStyle.FULL, loc) + " " + today.dayOfMonth)
             .apply { setTypeface(typeface, Typeface.BOLD) }
     )
     root.addView(head, LinearLayout.LayoutParams(-1, -2))
@@ -243,7 +243,7 @@ internal fun MainActivity.showCalendarPopup() {
     root.addView(grid, LinearLayout.LayoutParams(-1, -2))
     val monthLabel = txt(11f, p.cDim, "").apply { gravity = Gravity.CENTER }
 
-    fun cell(text: String, color: Int, size: Float, weight: Float, h: Int = 34): TextView =
+    fun cell(text: String, color: Int, size: Float, weight: Float, h: Int = 38): TextView =
         txt(size, color, text).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, dp(h), weight)
@@ -253,28 +253,34 @@ internal fun MainActivity.showCalendarPopup() {
         grid.removeAllViews()
         monthLabel.text = (shown.month.getDisplayName(TextStyle.FULL, loc) + " " + shown.year).uppercase(loc)
         val hdr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        hdr.addView(cell("W", p.cDim, 10f, 0.8f, 26))
+        hdr.addView(cell("W", p.cDim, 11f, 0.8f, 26))
+        hdr.addView(View(this), LinearLayout.LayoutParams(dp(1), dp(26)))
         for (i in 0..6) {
             val name = wf.firstDayOfWeek.plus(i.toLong()).getDisplayName(TextStyle.SHORT, loc).uppercase(loc).take(3)
-            hdr.addView(cell(name, p.cDim, 10f, 1f, 26))
+            hdr.addView(cell(name, p.cDim, 11f, 1f, 26))
         }
         grid.addView(hdr, LinearLayout.LayoutParams(-1, -2))
         val start = calendarGridStart(shown, wf.firstDayOfWeek)
         for (r in 0 until 6) {
             val rowStart = start.plusDays(r * 7L)
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(cell(rowStart.get(wf.weekOfYear()).toString(), p.cDim and 0x00FFFFFF or (0x99 shl 24), 10f, 0.8f))
+            row.addView(cell(rowStart.get(wf.weekOfYear()).toString(), p.cDim and 0x00FFFFFF or (0xAA shl 24), 11f, 0.8f))
+            // thin divider between the week numbers and the dates
+            row.addView(
+                View(this).apply { setBackgroundColor(p.cDim and 0x00FFFFFF or (0x55 shl 24)) },
+                LinearLayout.LayoutParams(dp(1), dp(24)).apply { gravity = Gravity.CENTER_VERTICAL }
+            )
             for (c in 0 until 7) {
                 val d = rowStart.plusDays(c.toLong())
                 val inMonth = YearMonth.from(d) == shown
                 val weekend = d.dayOfWeek == DayOfWeek.SATURDAY || d.dayOfWeek == DayOfWeek.SUNDAY
                 val color = when {
-                    !inMonth -> p.cDim and 0x00FFFFFF or (0x66 shl 24)
-                    weekend -> p.cDim
+                    !inMonth -> p.cDim and 0x00FFFFFF or (0x80 shl 24)
+                    weekend -> p.cFg and 0x00FFFFFF or (0xB4 shl 24)
                     else -> p.cFg
                 }
-                row.addView(cell(d.dayOfMonth.toString(), color, 13f, 1f).apply {
-                    if (d == today) background = box(Color.TRANSPARENT, p.cDim)
+                row.addView(cell(d.dayOfMonth.toString(), color, 16f, 1f).apply {
+                    if (d == today) background = box(Color.TRANSPARENT, p.cBlue)
                 })
             }
             grid.addView(row, LinearLayout.LayoutParams(-1, -2))
