@@ -1,5 +1,7 @@
 package com.kabigonis.sorairo
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.LayoutTransition
 import android.animation.ValueAnimator
 import android.content.Context
@@ -272,6 +274,54 @@ internal fun MainActivity.showWorldClockPanel() {
     addArea.addView(statusTv, lp(-1, -2))
     addArea.addView(resultsList, lp(-1, listHeight).apply { topMargin = dp(4) })
     root.addView(addArea, lp(-1, -2).apply { topMargin = dp(4) })
+
+    // ---- smooth window resize ----
+    // The popup is a wrap-content window, so when its content changes size (clocks <-> globe, search opening,
+    // a clock added) the window itself would jump. Animate the root's height from the old to the new size.
+    var resizeAnim: ValueAnimator? = null
+    var resizeDepth = 0
+    fun smoothResize(change: () -> Unit) {
+        val startH = root.height
+        if (resizeDepth > 0 || dialog?.isShowing != true || startH <= 0 || root.width <= 0) {
+            change()
+            return
+        }
+        resizeDepth++
+        try {
+            change()
+        } finally {
+            resizeDepth--
+        }
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(root.width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(maxOf(0, screenH - 2 * dp(8)), View.MeasureSpec.AT_MOST)
+        )
+        val endH = root.measuredHeight
+        val rlp = root.layoutParams ?: return
+        resizeAnim?.cancel()
+        if (endH <= 0 || endH == startH) {
+            rlp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            root.layoutParams = rlp
+            return
+        }
+        rlp.height = startH
+        root.layoutParams = rlp
+        resizeAnim = ValueAnimator.ofInt(startH, endH).apply {
+            duration = 260L
+            interpolator = DecelerateInterpolator(1.6f)
+            addUpdateListener {
+                rlp.height = it.animatedValue as Int
+                root.layoutParams = rlp
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    rlp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    root.layoutParams = rlp
+                }
+            })
+            start()
+        }
+    }
 
     // ---- helpers ----
     fun persist() {
@@ -690,11 +740,13 @@ internal fun MainActivity.showWorldClockPanel() {
         suppressQuery = false
         results = emptyList()
         cityAdapter.notifyDataSetChanged()
-        resultsList.visibility = View.GONE
-        setStatus(null)
-        searchRow.visibility = View.GONE
-        addBtn.visibility = View.VISIBLE
-        if (globeMode) globeBox.visibility = View.VISIBLE else scroll.visibility = View.VISIBLE
+        smoothResize {
+            resultsList.visibility = View.GONE
+            setStatus(null)
+            searchRow.visibility = View.GONE
+            addBtn.visibility = View.VISIBLE
+            if (globeMode) globeBox.visibility = View.VISIBLE else scroll.visibility = View.VISIBLE
+        }
     }
 
     fun addCity(c: WorldCity) {
@@ -795,9 +847,18 @@ internal fun MainActivity.showWorldClockPanel() {
         hidePick()
         hideAllActions()
         globeMode = on
-        globeBox.visibility = if (on) View.VISIBLE else View.GONE
-        scroll.visibility = if (on) View.GONE else View.VISIBLE
-        refreshChrome()
+        smoothResize {
+            globeBox.visibility = if (on) View.VISIBLE else View.GONE
+            scroll.visibility = if (on) View.GONE else View.VISIBLE
+            refreshChrome()
+        }
+        // the incoming view fades in while the window glides to its new size
+        (if (on) scroll else globeBox).alpha = 1f
+        (if (on) globeBox else scroll).let { v ->
+            v.animate().cancel()
+            v.alpha = 0f
+            v.animate().alpha(1f).setStartDelay(60L).setDuration(220L).start()
+        }
         globeIcon.animate().cancel()
         closeIcon.animate().cancel()
         globeIcon.animate().alpha(if (on) 0f else 1f).rotation(if (on) -90f else 0f).setDuration(240L).start()
@@ -883,10 +944,12 @@ internal fun MainActivity.showWorldClockPanel() {
         hidePick()
         for (r in rows) finishNote(r)
         hideAllActions()
-        addBtn.visibility = View.GONE
-        searchRow.visibility = View.VISIBLE
-        if (globeMode) globeBox.visibility = View.GONE else scroll.visibility = View.GONE
-        onQueryChanged()
+        smoothResize {
+            addBtn.visibility = View.GONE
+            searchRow.visibility = View.VISIBLE
+            if (globeMode) globeBox.visibility = View.GONE else scroll.visibility = View.GONE
+            onQueryChanged()
+        }
         input.requestFocus()
         input.postDelayed({ imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT) }, 160L)
     }
@@ -928,7 +991,7 @@ internal fun MainActivity.showWorldClockPanel() {
     }
 
     // soften later changes (rows added or removed, switching between clocks and globe, search opening)
-    for (vg in listOf<ViewGroup>(root, cardsBox, addArea)) {
+    for (vg in listOf<ViewGroup>(cardsBox, addArea)) {
         vg.layoutTransition = LayoutTransition().apply {
             enableTransitionType(LayoutTransition.CHANGING)
             setDuration(220L)

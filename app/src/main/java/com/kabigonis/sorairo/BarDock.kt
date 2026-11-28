@@ -23,8 +23,8 @@ internal const val DOCK_LEFT = 2
 internal const val DOCK_RIGHT = 3
 
 /** Bar height (dp) when docked top or bottom, and bar width (dp) when docked left or right. */
-internal const val BAR_H_DP = 34
-internal const val BAR_SIDE_DP = 56
+internal const val BAR_H_DP = 40
+internal const val BAR_SIDE_DP = 64
 
 private const val DOCK_KEY = "bar_dock"
 

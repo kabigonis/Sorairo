@@ -1,6 +1,9 @@
 package com.kabigonis.sorairo
 
+import android.animation.ValueAnimator
 import android.content.Intent
+import android.os.Build
+import android.view.animation.DecelerateInterpolator
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
@@ -89,58 +92,61 @@ internal fun MainActivity.anchorDialogToTop(
         val baseY = lp.y
         refit = { _, ph -> lp.y = minOf(baseY, rootBottom - imeH - ph - margin).coerceAtLeast(margin) }
     } else {
-        // Bar docked at the bottom or a side. The popup's size is measured up front, so it is placed exactly
-        // on the first frame (no jump), and if it does not fit it is moved up until it does.
+        // Bar docked at the bottom or a side. The popup is placed exactly on the first frame (no jump), and if it
+        // does not fit it is moved up until it does. Later size changes glide (see the move animation below).
         val rect = barRect()
         val a = anchor ?: (if (clockInitialized) clock else null)
         val al = IntArray(2)
         val haveA = a != null && a.isShown
         if (haveA) a!!.getLocationOnScreen(al)
-        // The world clock changes size when you flip between clocks and globe, so it is pinned to the top of the
-        // bar instead of to its icon; that way it never has to hop to a new position.
-        val pinTop = activePopupKind == BarKind.WORLD_CLOCK
-        w.setGravity(Gravity.TOP or Gravity.START)
-        val place = { pw: Int, ph: Int ->
-            val x: Int
-            val y: Int
-            when (dock) {
-                DOCK_BOTTOM -> {
-                    x = when {
-                        anchor != null && panelWidth > 0 && haveA -> al[0] + anchor.width / 2 - pw / 2
-                        horizontal == Gravity.END -> rootRight - pw - sideMarginPx
-                        else -> rootLeft + (root.width - pw) / 2
-                    }
-                    y = (rect?.top ?: (rootBottom - dp(40))) - ph - dp(4)
-                }
-                DOCK_LEFT -> {
-                    x = (rect?.right ?: dp(BAR_SIDE_DP)) + dp(4)
-                    y = if (haveA && !pinTop) al[1] - dp(6) else (rect?.top ?: margin)
-                }
-                else -> {
-                    x = (rect?.left ?: (rootRight - dp(BAR_SIDE_DP))) - pw - dp(4)
-                    y = if (haveA && !pinTop) al[1] - dp(6) else (rect?.top ?: margin)
-                }
+        val gap = dp(10)
+        if (dock == DOCK_BOTTOM) {
+            // Pinned by its bottom edge just above the bar, so a popup that changes height (World Clock: clocks <->
+            // globe) simply grows upward and never needs to be re-positioned. The keyboard pushes it up.
+            w.setGravity(Gravity.BOTTOM or Gravity.START)
+            val displayH = if (Build.VERSION.SDK_INT >= 30) {
+                windowManager.maximumWindowMetrics.bounds.height()
+            } else {
+                resources.displayMetrics.heightPixels
             }
-            lp.x = x.coerceIn(margin, maxOf(margin, rootRight - pw - margin))
-            lp.y = y.coerceIn(rootTop + margin, maxOf(rootTop + margin, rootBottom - imeH - ph - margin))
-        }
-        val decor0 = w.decorView
-        val wSpec = if (lp.width > 0) View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY)
-        else View.MeasureSpec.makeMeasureSpec(maxOf(0, root.width - 2 * margin), View.MeasureSpec.AT_MOST)
-        val hSpec = View.MeasureSpec.makeMeasureSpec(maxOf(0, root.height - 2 * margin), View.MeasureSpec.AT_MOST)
-        decor0.measure(wSpec, hSpec)
-        place(decor0.measuredWidth, decor0.measuredHeight)
-        refit = place
-        when (dock) {
-            DOCK_BOTTOM -> slideY = dp(10).toFloat()
-            DOCK_LEFT -> {
-                slideX = -dp(10).toFloat()
-                slideY = 0f
+            val baseBottom = displayH - ((rect?.top ?: (rootBottom - dp(BAR_H_DP))) - gap)
+            val place = { pw: Int, _: Int ->
+                val x = when {
+                    anchor != null && panelWidth > 0 && haveA -> al[0] + anchor.width / 2 - pw / 2
+                    horizontal == Gravity.END -> rootRight - pw - sideMarginPx
+                    else -> rootLeft + (root.width - pw) / 2
+                }
+                lp.x = x.coerceIn(margin, maxOf(margin, rootRight - pw - margin))
+                lp.y = maxOf(baseBottom, imeH + margin)
             }
-            else -> {
-                slideX = dp(10).toFloat()
-                slideY = 0f
+            val decor0 = w.decorView
+            val wSpec = if (lp.width > 0) View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY)
+            else View.MeasureSpec.makeMeasureSpec(maxOf(0, root.width - 2 * margin), View.MeasureSpec.AT_MOST)
+            decor0.measure(wSpec, View.MeasureSpec.makeMeasureSpec(maxOf(0, root.height - 2 * margin), View.MeasureSpec.AT_MOST))
+            place(decor0.measuredWidth, decor0.measuredHeight)
+            refit = place
+            slideY = dp(10).toFloat()
+        } else {
+            w.setGravity(Gravity.TOP or Gravity.START)
+            val place = { pw: Int, ph: Int ->
+                val x = if (dock == DOCK_LEFT) {
+                    (rect?.right ?: dp(BAR_SIDE_DP)) + gap
+                } else {
+                    (rect?.left ?: (rootRight - dp(BAR_SIDE_DP))) - pw - gap
+                }
+                // level with the icon that opened it; moved up if it would run off the screen
+                val y = if (haveA) al[1] - dp(6) else (rect?.top ?: margin)
+                lp.x = x.coerceIn(margin, maxOf(margin, rootRight - pw - margin))
+                lp.y = y.coerceIn(rootTop + margin, maxOf(rootTop + margin, rootBottom - imeH - ph - margin))
             }
+            val decor0 = w.decorView
+            val wSpec = if (lp.width > 0) View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY)
+            else View.MeasureSpec.makeMeasureSpec(maxOf(0, root.width - 2 * margin), View.MeasureSpec.AT_MOST)
+            decor0.measure(wSpec, View.MeasureSpec.makeMeasureSpec(maxOf(0, root.height - 2 * margin), View.MeasureSpec.AT_MOST))
+            place(decor0.measuredWidth, decor0.measuredHeight)
+            refit = place
+            slideX = if (dock == DOCK_LEFT) -dp(10).toFloat() else dp(10).toFloat()
+            slideY = 0f
         }
     }
     lp.dimAmount = 0f
@@ -164,13 +170,31 @@ internal fun MainActivity.anchorDialogToTop(
     decor.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(170).start()
     // If the real size turns out different from the measured one (or changes later, e.g. a list swapping for a
     // globe), or the keyboard comes or goes, fit the popup again.
+    var moveAnim: ValueAnimator? = null
     val applyFit: () -> Unit = {
         val fit = refit
         if (fit != null && dialog.isShowing && decor.width > 0 && decor.height > 0) {
             val ox = lp.x
             val oy = lp.y
             fit(decor.width, decor.height)
-            if (lp.x != ox || lp.y != oy) w.attributes = lp
+            val ty = lp.y
+            if (lp.x != ox) w.attributes = lp
+            if (ty != oy) {
+                // glide to the new position instead of jumping
+                lp.y = oy
+                moveAnim?.cancel()
+                moveAnim = ValueAnimator.ofInt(oy, ty).apply {
+                    duration = 200L
+                    interpolator = DecelerateInterpolator(1.5f)
+                    addUpdateListener {
+                        if (dialog.isShowing) {
+                            lp.y = it.animatedValue as Int
+                            w.attributes = lp
+                        }
+                    }
+                    start()
+                }
+            }
         }
     }
     if (refit != null) {
