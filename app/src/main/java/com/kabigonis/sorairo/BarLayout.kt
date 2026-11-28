@@ -1,8 +1,10 @@
 package com.kabigonis.sorairo
 
+import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.RectF
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -10,6 +12,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -591,7 +594,9 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
         val ov = DockOverlay()
         ov.target = dockTarget
         dockOverlay = ov
+        ov.alpha = 0f
         act.findViewById<ViewGroup>(android.R.id.content)?.addView(ov, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        ov.animate().alpha(1f).setDuration(180L).start()
     }
 
     private fun moveDockDrag(rawX: Float, rawY: Float) {
@@ -617,7 +622,10 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
     private fun finishDockDrag() {
         val target = dockTarget
         dockDragging = false
-        dockOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        dockOverlay?.let { ov ->
+            ov.animate().cancel()
+            ov.animate().alpha(0f).setDuration(180L).withEndAction { (ov.parent as? ViewGroup)?.removeView(ov) }.start()
+        }
         dockOverlay = null
         animate().cancel()
         animate().alpha(1f).setDuration(140L).start()
@@ -627,10 +635,21 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
 
     /** Full-screen preview while the bar is lifted: the four edges and a ghost of the bar at the nearest one. */
     private inner class DockOverlay : View(act) {
+        // The target edge; changing it glides the highlight and the ghost bar to the new edge.
         var target = DOCK_TOP
+            set(v) {
+                if (field == v) return
+                field = v
+                glideToTarget()
+            }
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        private val strength = floatArrayOf(0f, 0f, 0f, 0f) // how strongly each edge is highlighted (0..1)
+        private val ghost = RectF()
+        private var labelAlpha = 1f
+        private var ready = false
+        private var glide: ValueAnimator? = null
 
         init {
             isClickable = false
@@ -639,17 +658,65 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
 
         private fun withAlpha(color: Int, a: Int) = (color and 0x00FFFFFF) or (a shl 24)
 
+        /** Where the ghost of the bar sits when docked at [d]. */
+        private fun ghostFor(d: Int, out: RectF) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val thick = dp(BAR_SIDE_DP)
+            val bh = dp(BAR_H_DP)
+            when (d) {
+                DOCK_TOP -> out.set(dp(12), dp(6), w - dp(12), dp(6) + bh)
+                DOCK_BOTTOM -> out.set(dp(12), h - dp(6) - bh, w - dp(12), h - dp(6))
+                DOCK_LEFT -> out.set(dp(6), dp(6), dp(6) + thick, h - dp(6))
+                else -> out.set(w - dp(6) - thick, dp(6), w - dp(6), h - dp(6))
+            }
+        }
+
+        private fun glideToTarget() {
+            if (!ready) return // first draw snaps to the target
+            val fromStrength = strength.copyOf()
+            val from = RectF(ghost)
+            val to = RectF()
+            ghostFor(target, to)
+            glide?.cancel()
+            glide = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 260L
+                interpolator = DecelerateInterpolator(1.6f)
+                addUpdateListener {
+                    val t = it.animatedValue as Float
+                    for (i in 0..3) strength[i] = fromStrength[i] + ((if (i == target) 1f else 0f) - fromStrength[i]) * t
+                    ghost.set(
+                        from.left + (to.left - from.left) * t,
+                        from.top + (to.top - from.top) * t,
+                        from.right + (to.right - from.right) * t,
+                        from.bottom + (to.bottom - from.bottom) * t
+                    )
+                    labelAlpha = 0.25f + 0.75f * t
+                    invalidate()
+                }
+                start()
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            glide?.cancel()
+            super.onDetachedFromWindow()
+        }
+
         override fun onDraw(c: Canvas) {
             val p = act.pal
             val accent = p.cAccent or (0xFF shl 24)
             val w = width.toFloat()
             val h = height.toFloat()
             val strip = dp(56)
-            val thick = dp(BAR_SIDE_DP)
-            val bh = dp(BAR_H_DP)
+            if (!ready && width > 0) {
+                ready = true
+                for (i in 0..3) strength[i] = if (i == target) 1f else 0f
+                ghostFor(target, ghost)
+            }
 
             for (d in 0..3) {
-                fill.color = withAlpha(accent, if (d == target) 0x50 else 0x14)
+                fill.color = withAlpha(accent, 0x14 + ((0x50 - 0x14) * strength[d]).toInt())
                 when (d) {
                     DOCK_TOP -> c.drawRect(0f, 0f, w, strip, fill)
                     DOCK_BOTTOM -> c.drawRect(0f, h - strip, w, h, fill)
@@ -658,17 +725,14 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
                 }
             }
 
-            // ghost of the bar at the target edge
+            // ghost of the bar, gliding between edges
+            fill.color = withAlpha(accent, 0x22)
+            c.drawRect(ghost, fill)
             stroke.strokeWidth = dp(2)
             stroke.color = accent
-            when (target) {
-                DOCK_TOP -> c.drawRect(dp(12), dp(6), w - dp(12), dp(6) + bh, stroke)
-                DOCK_BOTTOM -> c.drawRect(dp(12), h - dp(6) - bh, w - dp(12), h - dp(6), stroke)
-                DOCK_LEFT -> c.drawRect(dp(6), dp(6), dp(6) + thick, h - dp(6), stroke)
-                else -> c.drawRect(w - dp(6) - thick, dp(6), w - dp(6), h - dp(6), stroke)
-            }
+            c.drawRect(ghost, stroke)
 
-            label.color = accent
+            label.color = withAlpha(accent, (0xFF * labelAlpha).toInt())
             label.textSize = dp(14)
             c.drawText("dock ${dockName(target)}", w / 2f, h / 2f, label)
         }

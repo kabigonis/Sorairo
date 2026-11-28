@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
+import kotlin.math.abs
 import android.view.animation.DecelerateInterpolator
 import android.graphics.Color
 import android.graphics.Typeface
@@ -187,7 +188,7 @@ internal fun MainActivity.anchorDialogToTop(
             val ty = lp.y
             lp.y = curY
             if (lp.x != ox) w.attributes = lp
-            if (ty != lastTargetY) {
+            if (abs(ty - lastTargetY) >= dp(3)) {
                 // glide to the new position instead of jumping; only restarted when the target really changes
                 lastTargetY = ty
                 moveAnim?.cancel()
@@ -210,7 +211,8 @@ internal fun MainActivity.anchorDialogToTop(
         var lastW = -1
         var lastH = -1
         decor.viewTreeObserver.addOnGlobalLayoutListener {
-            if (decor.width != lastW || decor.height != lastH) {
+            // ignore 1-2px size wobble so a popup can never chase its own tail
+            if (abs(decor.width - lastW) > dp(2) || abs(decor.height - lastH) > dp(2)) {
                 lastW = decor.width
                 lastH = decor.height
                 applyFit()
@@ -244,7 +246,12 @@ internal fun MainActivity.anchorDialogToTop(
         }
         decor.postDelayed(poll, 120L)
         ViewCompat.setOnApplyWindowInsetsListener(decor) { _, insets ->
-            val h = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            // Use the same combined reading as the poll. Reading only the insets here made the two disagree on builds
+            // that report 0 to a popup, and they overwrote each other's value (the popup bobbed up and down).
+            val fromInsets = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            decor.getWindowVisibleDisplayFrame(visible)
+            val lost = displayH - visible.bottom
+            val h = if (fromInsets > 0) fromInsets else if (lost > dp(120)) lost else 0
             if (h != imeH) {
                 imeH = h
                 applyFit()

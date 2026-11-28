@@ -34,6 +34,9 @@ private val actionTooltipWindows = WeakHashMap<MainActivity, PopupWindow>()
 private val actionTooltipCallbacks = WeakHashMap<MainActivity, Runnable>()
 private val actionTrayExpanded = WeakHashMap<MainActivity, Boolean>()
 private val actionTrayRows = WeakHashMap<MainActivity, LinearLayout>()
+/** Width (dp) of the free tap zone beside the sudo glyph that opens or folds the tray options. */
+internal const val TRAY_TAP_ZONE_DP = 48
+
 private val actionTrayGrowLeft = WeakHashMap<MainActivity, Boolean>()
 
 /**
@@ -120,7 +123,7 @@ internal fun MainActivity.createOmarchyActionTray(): View {
         gravity = Gravity.CENTER_VERTICAL
         // Free space beside the glyphs: tapping it opens/folds the options. It sits on the outer side
         // (setOmarchyTrayGrowLeft moves it when the tray changes sides).
-        setPadding(dp(16), 0, 0, 0)
+        setPadding(dp(TRAY_TAP_ZONE_DP), 0, 0, 0)
         isClickable = true
         setOnClickListener { toggleOmarchyActionTray() }
         setOnHoverListener { _, event ->
@@ -195,7 +198,7 @@ internal fun MainActivity.setOmarchyTrayGrowLeft(growLeft: Boolean) {
     row.removeAllViews()
     val ordered = if (growLeft) items.values.toList() else items.values.toList().asReversed()
     ordered.forEach { row.addView(it.hit) }
-    val extra = dp(16)
+    val extra = dp(TRAY_TAP_ZONE_DP)
     if (row.orientation == LinearLayout.VERTICAL) {
         row.setPadding(0, if (growLeft) extra else 0, 0, if (growLeft) 0 else extra)
     } else {
