@@ -55,6 +55,7 @@ internal fun MainActivity.anchorDialogToTop(
     val dock = barDock()
     var slideX = 0f
     var slideY = -dp(10).toFloat()
+    var sideClampBottom = 0
     if (dock == DOCK_TOP) {
         lp.y = barBottomY()
         if (anchor != null && panelWidth > 0) {
@@ -70,16 +71,49 @@ internal fun MainActivity.anchorDialogToTop(
             if (horizontal == Gravity.END) lp.x = sideMarginPx
         }
     } else {
-        // Bar docked at the bottom or a side: the popup opens beside it once its size is known (below).
-        w.setGravity(Gravity.TOP or Gravity.START)
-        lp.x = 0
-        lp.y = 0
-        slideY = 0f
+        // Bar docked at the bottom or a side: the popup is pinned straight to the bar's edge with gravity, so
+        // it opens in the right place on its very first frame and never has to move afterwards.
+        val rect = barRect()
+        val root = findViewById<View>(android.R.id.content)
+        val rl = IntArray(2)
+        root.getLocationOnScreen(rl)
+        val rootRight = rl[0] + root.width
+        val rootBottom = rl[1] + root.height
+        val a = anchor ?: (if (clockInitialized) clock else null)
+        val al = IntArray(2)
+        val haveA = a != null && a.isShown
+        if (haveA) a!!.getLocationOnScreen(al)
         when (dock) {
-            DOCK_BOTTOM -> slideY = dp(10).toFloat()
-            DOCK_LEFT -> slideX = -dp(10).toFloat()
-            else -> slideX = dp(10).toFloat()
+            DOCK_BOTTOM -> {
+                // lp.y counts up from the bottom edge for BOTTOM gravity
+                lp.y = (if (rect != null) rootBottom - rect.top else dp(40)) + dp(4)
+                if (anchor != null && panelWidth > 0) {
+                    w.setGravity(Gravity.BOTTOM or Gravity.START)
+                    val cx = al[0] + anchor.width / 2
+                    lp.x = (cx - panelWidth / 2).coerceIn(dp(8), maxOf(dp(8), rootRight - panelWidth - dp(8)))
+                } else {
+                    w.setGravity(Gravity.BOTTOM or horizontal)
+                    if (horizontal == Gravity.END) lp.x = sideMarginPx
+                }
+                slideY = dp(10).toFloat()
+            }
+            DOCK_LEFT -> {
+                w.setGravity(Gravity.TOP or Gravity.START)
+                lp.x = (rect?.right ?: dp(BAR_SIDE_DP)) + dp(4)
+                lp.y = if (haveA) maxOf(dp(8), al[1] - dp(6)) else (rect?.top ?: dp(8))
+                slideX = -dp(10).toFloat()
+                slideY = 0f
+            }
+            else -> {
+                w.setGravity(Gravity.TOP or Gravity.END)
+                // lp.x counts in from the right edge for END gravity
+                lp.x = (if (rect != null) rootRight - rect.left else dp(BAR_SIDE_DP)) + dp(4)
+                lp.y = if (haveA) maxOf(dp(8), al[1] - dp(6)) else (rect?.top ?: dp(8))
+                slideX = dp(10).toFloat()
+                slideY = 0f
+            }
         }
+        sideClampBottom = rootBottom
     }
     lp.dimAmount = 0f
     w.attributes = lp
@@ -99,13 +133,16 @@ internal fun MainActivity.anchorDialogToTop(
     decor.alpha = 0f
     decor.translationX = slideX
     decor.translationY = slideY
-    val show = { decor.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(170).start() }
-    if (dock == DOCK_TOP) {
-        show()
-    } else {
+    decor.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(170).start()
+    // A tall popup beside a side bar may run off the bottom of the screen: nudge it up once it has a size.
+    if (sideClampBottom > 0 && (dock == DOCK_LEFT || dock == DOCK_RIGHT)) {
         decor.whenLaidOut {
-            placeBesideBar(w, dock, anchor)
-            show()
+            val cur = w.attributes
+            val maxY = sideClampBottom - decor.height - dp(8)
+            if (cur.y > maxY) {
+                cur.y = maxOf(dp(8), maxY)
+                w.attributes = cur
+            }
         }
     }
 }
@@ -123,43 +160,6 @@ private fun View.whenLaidOut(block: () -> Unit) {
             block()
         }
     })
-}
-
-/** Places a popup next to a bar docked at the bottom, left or right, lined up with the icon that opened it. */
-private fun MainActivity.placeBesideBar(w: android.view.Window, dock: Int, anchor: View?) {
-    val rect = barRect() ?: return
-    val decor = w.decorView
-    val pw = decor.width
-    val ph = decor.height
-    val dm = resources.displayMetrics
-    val a = anchor ?: (if (clockInitialized) clock else null)
-    val cx: Int
-    val cy: Int
-    if (a != null && a.isShown) {
-        val loc = IntArray(2)
-        a.getLocationOnScreen(loc)
-        cx = loc[0] + a.width / 2
-        cy = loc[1] + a.height / 2
-    } else {
-        cx = rect.centerX()
-        cy = rect.centerY()
-    }
-    val lp = w.attributes
-    when (dock) {
-        DOCK_BOTTOM -> {
-            lp.x = (cx - pw / 2).coerceIn(dp(8), maxOf(dp(8), dm.widthPixels - pw - dp(8)))
-            lp.y = rect.top - ph - dp(4)
-        }
-        DOCK_LEFT -> {
-            lp.x = rect.right + dp(4)
-            lp.y = (cy - ph / 2).coerceIn(dp(8), maxOf(dp(8), dm.heightPixels - ph - dp(8)))
-        }
-        else -> {
-            lp.x = rect.left - pw - dp(4)
-            lp.y = (cy - ph / 2).coerceIn(dp(8), maxOf(dp(8), dm.heightPixels - ph - dp(8)))
-        }
-    }
-    w.attributes = lp
 }
 
 internal fun MainActivity.showCalendarPopup() {
