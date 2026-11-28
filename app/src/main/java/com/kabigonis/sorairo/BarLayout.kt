@@ -352,11 +352,15 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
 
     private fun zoneOf(id: String): Int = zones.indexOfFirst { id in it }
 
-    /** The tray's options open on the side the tray sits on: left of the centre -> open to the left, right -> right. */
+    /**
+     * The tray's options open toward the middle of the bar, where there is room: a tray in the left (top) zone opens
+     * to the right (down), a tray in the right (bottom) zone opens to the left (up). In the centre zone it flips
+     * around the clock as before.
+     */
     private fun applyTrayDirection(force: Boolean = false) {
         val growLeft = when (zoneOf(MOD_TRAY)) {
-            ZONE_LEFT -> true
-            ZONE_RIGHT -> false
+            ZONE_LEFT -> false
+            ZONE_RIGHT -> true
             else -> {
                 val c = zones[ZONE_CENTER]
                 val ci = c.indexOf(MOD_CLOCK)
