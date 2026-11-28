@@ -259,15 +259,15 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
             "clear" -> sb.clear()
             "barreset" -> { resetBarLayout(); say("top bar layout reset", p.cGreen) }
             "win" -> {
-                val setting = when (freeformSettingOn()) { true -> "on"; false -> "off"; null -> "unreadable" }
                 if (arg.isEmpty()) {
                     say("app windows: ${appWindowMode()}", p.cGreen)
-                    say("freeform feature: ${if (freeformSupported()) "yes" else "no"}, setting: $setting", p.cDim)
+                    say("freeform feature: ${if (freeformSupported()) "yes" else "no"}", p.cDim)
+                    say("last launch: $lastWindowingResult", p.cDim)
                 } else if (arg.lowercase() in APP_WINDOW_MODES) {
                     setAppWindowMode(arg.lowercase())
                     say("app windows set to ${arg.lowercase()}", p.cGreen)
-                    if (!freeformSupported() && freeformSettingOn() != true)
-                        say("freeform looks off: enable it in Developer options or apps stay fullscreen", p.cDim)
+                    if (!freeformSupported())
+                        say("this device reports no freeform support, apps may stay fullscreen", p.cDim)
                 } else say("usage: win left|right|float|off", p.cDim)
             }
             "fetch", "fastfetch", "neofetch" -> refreshFetch(ws)
