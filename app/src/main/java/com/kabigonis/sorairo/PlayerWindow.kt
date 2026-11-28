@@ -464,5 +464,6 @@ internal fun MainActivity.updateNowPlaying() {
         vis.color = if (playing) pal.cGreen else pal.cDim
         vis.playing = playing
     }
+    noteSongForFlyout(title)
     refreshIsland()
 }

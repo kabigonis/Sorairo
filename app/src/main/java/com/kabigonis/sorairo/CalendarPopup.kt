@@ -5,7 +5,6 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
-import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import android.widget.LinearLayout
@@ -55,7 +54,7 @@ internal fun MainActivity.anchorDialogToTop(
     val dock = barDock()
     var slideX = 0f
     var slideY = -dp(10).toFloat()
-    var sideClampBottom = 0
+    var refit: ((Int, Int) -> Unit)? = null
     if (dock == DOCK_TOP) {
         lp.y = barBottomY()
         if (anchor != null && panelWidth > 0) {
@@ -71,49 +70,64 @@ internal fun MainActivity.anchorDialogToTop(
             if (horizontal == Gravity.END) lp.x = sideMarginPx
         }
     } else {
-        // Bar docked at the bottom or a side: the popup is pinned straight to the bar's edge with gravity, so
-        // it opens in the right place on its very first frame and never has to move afterwards.
+        // Bar docked at the bottom or a side. The popup's size is measured up front, so it is placed exactly
+        // on the first frame (no jump), and if it does not fit it is moved up until it does.
         val rect = barRect()
         val root = findViewById<View>(android.R.id.content)
         val rl = IntArray(2)
         root.getLocationOnScreen(rl)
+        val rootLeft = rl[0]
+        val rootTop = rl[1]
         val rootRight = rl[0] + root.width
         val rootBottom = rl[1] + root.height
         val a = anchor ?: (if (clockInitialized) clock else null)
         val al = IntArray(2)
         val haveA = a != null && a.isShown
         if (haveA) a!!.getLocationOnScreen(al)
-        when (dock) {
-            DOCK_BOTTOM -> {
-                // lp.y counts up from the bottom edge for BOTTOM gravity
-                lp.y = (if (rect != null) rootBottom - rect.top else dp(40)) + dp(4)
-                if (anchor != null && panelWidth > 0) {
-                    w.setGravity(Gravity.BOTTOM or Gravity.START)
-                    val cx = al[0] + anchor.width / 2
-                    lp.x = (cx - panelWidth / 2).coerceIn(dp(8), maxOf(dp(8), rootRight - panelWidth - dp(8)))
-                } else {
-                    w.setGravity(Gravity.BOTTOM or horizontal)
-                    if (horizontal == Gravity.END) lp.x = sideMarginPx
+        val margin = dp(8)
+        w.setGravity(Gravity.TOP or Gravity.START)
+        val place = { pw: Int, ph: Int ->
+            val x: Int
+            val y: Int
+            when (dock) {
+                DOCK_BOTTOM -> {
+                    x = when {
+                        anchor != null && panelWidth > 0 && haveA -> al[0] + anchor.width / 2 - pw / 2
+                        horizontal == Gravity.END -> rootRight - pw - sideMarginPx
+                        else -> rootLeft + (root.width - pw) / 2
+                    }
+                    y = (rect?.top ?: (rootBottom - dp(40))) - ph - dp(4)
                 }
-                slideY = dp(10).toFloat()
+                DOCK_LEFT -> {
+                    x = (rect?.right ?: dp(BAR_SIDE_DP)) + dp(4)
+                    y = if (haveA) al[1] - dp(6) else (rect?.top ?: margin)
+                }
+                else -> {
+                    x = (rect?.left ?: (rootRight - dp(BAR_SIDE_DP))) - pw - dp(4)
+                    y = if (haveA) al[1] - dp(6) else (rect?.top ?: margin)
+                }
             }
+            lp.x = x.coerceIn(margin, maxOf(margin, rootRight - pw - margin))
+            lp.y = y.coerceIn(rootTop + margin, maxOf(rootTop + margin, rootBottom - ph - margin))
+        }
+        val decor0 = w.decorView
+        val wSpec = if (lp.width > 0) View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY)
+        else View.MeasureSpec.makeMeasureSpec(maxOf(0, root.width - 2 * margin), View.MeasureSpec.AT_MOST)
+        val hSpec = View.MeasureSpec.makeMeasureSpec(maxOf(0, root.height - 2 * margin), View.MeasureSpec.AT_MOST)
+        decor0.measure(wSpec, hSpec)
+        place(decor0.measuredWidth, decor0.measuredHeight)
+        refit = place
+        when (dock) {
+            DOCK_BOTTOM -> slideY = dp(10).toFloat()
             DOCK_LEFT -> {
-                w.setGravity(Gravity.TOP or Gravity.START)
-                lp.x = (rect?.right ?: dp(BAR_SIDE_DP)) + dp(4)
-                lp.y = if (haveA) maxOf(dp(8), al[1] - dp(6)) else (rect?.top ?: dp(8))
                 slideX = -dp(10).toFloat()
                 slideY = 0f
             }
             else -> {
-                w.setGravity(Gravity.TOP or Gravity.END)
-                // lp.x counts in from the right edge for END gravity
-                lp.x = (if (rect != null) rootRight - rect.left else dp(BAR_SIDE_DP)) + dp(4)
-                lp.y = if (haveA) maxOf(dp(8), al[1] - dp(6)) else (rect?.top ?: dp(8))
                 slideX = dp(10).toFloat()
                 slideY = 0f
             }
         }
-        sideClampBottom = rootBottom
     }
     lp.dimAmount = 0f
     w.attributes = lp
@@ -134,32 +148,24 @@ internal fun MainActivity.anchorDialogToTop(
     decor.translationX = slideX
     decor.translationY = slideY
     decor.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(170).start()
-    // A tall popup beside a side bar may run off the bottom of the screen: nudge it up once it has a size.
-    if (sideClampBottom > 0 && (dock == DOCK_LEFT || dock == DOCK_RIGHT)) {
-        decor.whenLaidOut {
-            val cur = w.attributes
-            val maxY = sideClampBottom - decor.height - dp(8)
-            if (cur.y > maxY) {
-                cur.y = maxOf(dp(8), maxY)
-                w.attributes = cur
+    // If the real size turns out different from the measured one (or changes later), fit it again.
+    val fit = refit
+    if (fit != null) {
+        var lastW = -1
+        var lastH = -1
+        decor.viewTreeObserver.addOnGlobalLayoutListener {
+            val dw = decor.width
+            val dh = decor.height
+            if (dialog.isShowing && dw > 0 && dh > 0 && (dw != lastW || dh != lastH)) {
+                lastW = dw
+                lastH = dh
+                val ox = lp.x
+                val oy = lp.y
+                fit(dw, dh)
+                if (lp.x != ox || lp.y != oy) w.attributes = lp
             }
         }
     }
-}
-
-/** Runs [block] once the view has a size (immediately if it already has one). */
-private fun View.whenLaidOut(block: () -> Unit) {
-    if (isLaidOut && width > 0 && height > 0) {
-        block()
-        return
-    }
-    viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
-        override fun onGlobalLayout() {
-            if (width <= 0 || height <= 0) return
-            viewTreeObserver.removeOnGlobalLayoutListener(this)
-            block()
-        }
-    })
 }
 
 internal fun MainActivity.showCalendarPopup() {

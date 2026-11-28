@@ -803,6 +803,13 @@ class MainActivity : AppCompatActivity() {
         val music = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            // Side bar: the title does not fit, so a tap on the visualizer plays/pauses and pops the title out.
+            setOnClickListener { v ->
+                if (barIsVertical()) {
+                    togglePlay()
+                    showBarFlyout(song.text.toString(), v)
+                }
+            }
         }
         wsLabels.clear()
         for (i in 0..4) {
@@ -840,6 +847,10 @@ class MainActivity : AppCompatActivity() {
         status = txt(13f, p.cFg).apply {
             setPadding(dp(10), dp(8), dp(10), dp(8))
             visibility = View.GONE
+            // Side bar: only the note glyph fits, so a tap pops the device name out.
+            setOnClickListener { v ->
+                if (barIsVertical()) headphones()?.let { showBarFlyout("♪ $it", v) }
+            }
         }
         // Legacy text view, kept off-screen: the battery now lives in the icon row.
         battText = txt(13f, p.cFg)

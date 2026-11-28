@@ -1,8 +1,16 @@
 package com.kabigonis.sorairo
 
+import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.PopupWindow
+import android.widget.TextView
 import java.util.WeakHashMap
 
 // Docking for the bar: it can sit on the top, bottom, left or right edge. Long-press an empty part of the
@@ -54,6 +62,7 @@ internal fun MainActivity.registerBarDock(content: LinearLayout, bar: WaybarLayo
 internal fun MainActivity.setBarDock(dock: Int) {
     prefs.edit().putInt(DOCK_KEY, dock).apply()
     dismissActivePopup()
+    dismissBarFlyout()
     applyBarDock(refresh = true)
 }
 
@@ -101,3 +110,88 @@ internal fun MainActivity.barRect(): Rect? {
 /** True if the screen point lies on the bar (the home swipe-up gesture ignores touches that start there). */
 internal fun MainActivity.barContainsScreenPoint(x: Float, y: Float): Boolean =
     barRect()?.contains(x.toInt(), y.toInt()) == true
+
+// ---- flyout label: a side bar has no room for the song title or the audio device name, so they pop out beside it ----
+
+private val flyouts = WeakHashMap<MainActivity, PopupWindow>()
+private val flyoutHides = WeakHashMap<MainActivity, Runnable>()
+private val lastSongs = WeakHashMap<MainActivity, String>()
+private val lastDevices = WeakHashMap<MainActivity, String>()
+
+internal fun MainActivity.dismissBarFlyout() {
+    flyoutHides[this]?.let { handler.removeCallbacks(it) }
+    flyouts[this]?.let { if (it.isShowing) it.dismiss() }
+}
+
+/** Shows [text] in a small box beside the side bar, level with [anchor], for a couple of seconds. */
+internal fun MainActivity.showBarFlyout(text: String, anchor: View, ms: Long = 2600L) {
+    if (text.isBlank() || !barIsVertical() || !anchor.isShown) return
+    val rect = barRect() ?: return
+    dismissBarFlyout()
+    val p = pal
+    val tv = TextView(this).apply {
+        this.text = text
+        textSize = 12f * uiScale
+        typeface = Typeface.create("monospace", Typeface.NORMAL)
+        setTextColor(p.cFg)
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        maxWidth = dp(260)
+        setPadding(dp(10), dp(6), dp(10), dp(6))
+        background = GradientDrawable().apply {
+            setColor(p.cBg or (0xFF shl 24))
+            setStroke(dp(1), p.cDim)
+            cornerRadius = 0f
+        }
+    }
+    // Measure first, so the box is placed exactly on the bar's inner edge from its very first frame.
+    val spec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+    tv.measure(spec, spec)
+    val pw = tv.measuredWidth
+    val ph = tv.measuredHeight
+    val popup = PopupWindow(tv, pw, ph, false).apply {
+        isTouchable = false
+        isFocusable = false
+        setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        elevation = 0f
+    }
+    val al = IntArray(2)
+    anchor.getLocationOnScreen(al)
+    val left = barDock() == DOCK_LEFT
+    val x = if (left) rect.right + dp(6) else rect.left - pw - dp(6)
+    // level with the anchor, but moved up until it fits on screen
+    val root = findViewById<View>(android.R.id.content)
+    val rl = IntArray(2)
+    root.getLocationOnScreen(rl)
+    val minY = rl[1] + dp(8)
+    val y = (al[1] + anchor.height / 2 - ph / 2).coerceIn(minY, maxOf(minY, rl[1] + root.height - ph - dp(8)))
+    flyouts[this] = popup
+    popup.showAtLocation(anchor, Gravity.TOP or Gravity.START, x, y)
+    tv.alpha = 0f
+    tv.translationX = (if (left) -dp(8) else dp(8)).toFloat()
+    tv.animate().alpha(1f).translationX(0f).setDuration(150L).start()
+    val hide = Runnable {
+        tv.animate().alpha(0f).setDuration(180L).withEndAction { if (popup.isShowing) popup.dismiss() }.start()
+    }
+    flyoutHides[this] = hide
+    handler.postDelayed(hide, ms)
+}
+
+/** Called every status tick: pops the title out when the track changes (side bar only). */
+internal fun MainActivity.noteSongForFlyout(title: String?) {
+    val prev = lastSongs[this]
+    val now = title ?: ""
+    lastSongs[this] = now
+    if (title == null || prev == null || prev == now || !barIsVertical()) return
+    // give the bar a moment to lay the (just revealed) visualizer out, then point at it
+    handler.postDelayed({ if (barIsVertical()) showBarFlyout(title, vis) }, 250L)
+}
+
+/** Called every status tick: pops the device name out when headphones connect or change (side bar only). */
+internal fun MainActivity.noteDeviceForFlyout(name: String?) {
+    val prev = lastDevices[this]
+    val now = name ?: ""
+    lastDevices[this] = now
+    if (name == null || prev == null || prev == now || !barIsVertical()) return
+    handler.postDelayed({ if (barIsVertical()) showBarFlyout("♪ $name", status) }, 250L)
+}

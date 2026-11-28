@@ -119,6 +119,7 @@ internal fun MainActivity.updateStatus() {
     val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
     status.text = headphones()?.let { if (barIsVertical()) "♪" else "♪ $it" } ?: ""
     status.visibility = if (status.text.isEmpty()) View.GONE else View.VISIBLE
+    noteDeviceForFlyout(headphones())
     sampleBatteryCurrent(bm)
     refreshBarIcons(bm)
     refreshOmarchyActionTray()
