@@ -79,9 +79,9 @@ internal fun MainActivity.updateWallpaperParallax(progress: Float) {
         return
     }
     val fraction = (progress / 4f).coerceIn(0f, 1f)
-    // Going to a later workspace drifts the wallpaper left, except beside a left bar, where it drifts right:
-    // on a side bar the wallpaper always moves away from the bar.
-    val direction = if (barDock() == DOCK_LEFT) -1f else 1f
+    // Going to a later workspace drifts the wallpaper toward a side bar: left beside a left bar, right beside
+    // a right bar. With the bar on top or bottom it drifts left. Going back reverses it.
+    val direction = if (barDock() == DOCK_RIGHT) -1f else 1f
     val range = dp(parallaxRangeDp()).toFloat()
     wall.translationX = (direction * (0.5f - fraction) * 2f * range).coerceIn(-range, range)
 }
