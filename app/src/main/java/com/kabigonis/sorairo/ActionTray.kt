@@ -733,7 +733,6 @@ private fun MainActivity.showSudoUnavailable() {
  * background colour keeps them visible over bright wallpaper. Call after the bar mode or theme changes.
  */
 internal fun MainActivity.restyleOmarchyActionTray() {
-    val items = actionTrayItems[this] ?: return
     val bg = pal.cBg or (0xFF shl 24)
     val idle = Contrast.ensure(Contrast.mix(pal.cDim, pal.cFg, 0.55f), bg, 4.5)
     val active = Contrast.ensure(pal.cBlue, bg, 3.5)
@@ -743,6 +742,13 @@ internal fun MainActivity.restyleOmarchyActionTray() {
         BAR_TRANSLUCENT -> (bg and 0x00FFFFFF) or (0x99 shl 24)
         else -> (bg and 0x00FFFFFF) or (0xCC shl 24)
     }
+    // The Wi-Fi / audio / display / battery glyphs on the right share the tray's tint and outline.
+    if (iconBarInitialized) {
+        listOf<OmarchyStatusIconView>(barWifi, barAudio, barDisplay, barBattery)
+            .forEach { it.setStyle(idle, halo, bg) }
+        barBattery.setWarnColors(pal.warnColor(), pal.critColor())
+    }
+    val items = actionTrayItems[this] ?: return
     items.values.forEach { item ->
         (item.hit.getChildAt(0) as? OmarchyActionIconView)?.setPalette(idle, active, accent, halo)
     }

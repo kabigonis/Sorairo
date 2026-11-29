@@ -148,12 +148,12 @@ internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
  * Battery row of the monitor summary. Unlike storage, a LOW battery is the bad case, so the colour warns when it runs
  * down (not when it fills up), and a battery has no "used / total GB": it shows the percentage and the charge state.
  */
-private fun batteryLine(pct: Int, charging: Boolean, normal: Int): SpannableStringBuilder {
+private fun batteryLine(pct: Int, charging: Boolean, p: MainActivity.Pal): SpannableStringBuilder {
     val color = when {
-        charging -> normal
-        pct <= 15 -> Color.RED
-        pct <= 30 -> Color.rgb(255, 191, 0)
-        else -> normal
+        charging -> p.cGreen
+        pct <= 15 -> p.critColor()
+        pct <= 30 -> p.warnColor()
+        else -> p.cGreen
     }
     return SpannableStringBuilder().apply {
         append("Batt".padEnd(5))
@@ -175,8 +175,8 @@ internal fun MainActivity.updateMonitorSummary(ws: Int) {
         val safeTotal = total.coerceAtLeast(1L)
         val pct = ((used.coerceAtLeast(0L) * 100L) / safeTotal).toInt().coerceIn(0, 100)
         val color = when {
-            pct > 90 -> Color.RED
-            pct > 75 -> Color.rgb(255, 191, 0)
+            pct > 90 -> p.critColor()
+            pct > 75 -> p.warnColor()
             else -> p.cGreen
         }
         val gb = 1024.0 * 1024 * 1024
@@ -214,7 +214,7 @@ internal fun MainActivity.updateMonitorSummary(ws: Int) {
     } else {
         text.append(line("SD", sdTotal - sdFree, sdTotal)).append("\n")
     }
-    text.append(batteryLine(battery, bm.isCharging, p.cGreen)).append("\n")
+    text.append(batteryLine(battery, bm.isCharging, p)).append("\n")
     text.append(
         "down ${fmtSpeed(sharedNetHistory.lastDown.toLong())}  " +
             "up ${fmtSpeed(sharedNetHistory.lastUp.toLong())}  " +
