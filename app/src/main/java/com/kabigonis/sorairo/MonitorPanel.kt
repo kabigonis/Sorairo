@@ -277,6 +277,17 @@ internal fun MainActivity.refreshFetch(ws: Int) {
     fetchInfos[ws]?.text = fetchText()
 }
 
+/** Swaps only the logo in every fetch panel, so changing it doesn't rebuild the whole launcher (no flash). */
+internal fun MainActivity.refreshFetchLogos() {
+    for (info in fetchInfos) {
+        val row = info?.parent as? LinearLayout ?: continue
+        for (i in row.childCount - 1 downTo 0) {
+            if (row.getChildAt(i) !== info) row.removeViewAt(i)
+        }
+        logoView()?.let { row.addView(it, 0) }
+    }
+}
+
 internal fun MainActivity.disk(path: String): String = try {
     val s = StatFs(path)
     val total = s.blockCountLong * s.blockSizeLong

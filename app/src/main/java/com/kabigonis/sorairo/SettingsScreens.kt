@@ -565,10 +565,8 @@ internal fun MainActivity.fillStyleSettings() {
         if (logoNames[n] == "image" && prefs.getString("logo_uri", null) == null) {
             pickLogoFromStyle()
         } else {
-            rebuild(false)
+            refreshFetchLogos()
             fillStyleSettings()
-            setScroll.scrollTo(0, 0)
-            showOverlay()
         }
     }
     row("logo image / gif", "choose ›") { pickLogoFromStyle() }

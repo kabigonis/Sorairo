@@ -385,7 +385,7 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
                     pickLogo.launch(arrayOf("image/*"))
                 } else {
                     prefs.edit().putInt("logo", i).apply()
-                    rebuild(false)
+                    refreshFetchLogos()
                     return
                 }
             }
