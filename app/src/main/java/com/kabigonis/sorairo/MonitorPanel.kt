@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -140,6 +141,50 @@ internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
         }.apply {
             // Omarchy mark is drawn a bit smaller than the text-art logos so it doesn't crowd the info column.
             layoutParams = LinearLayout.LayoutParams(dp(sizeDp * 5 / 6), dp(sizeDp * 5 / 6)).apply { marginEnd = dp(16) }
+        }
+    }
+    if (name == "android" || name == "arch") {
+        // Solid vector marks (like the Omarchy one): big and crisp without the width that text art needs.
+        return object : View(this) {
+            private val isArch = name == "arch"
+            private val tint = if (isArch) p.cBlue else p.cGreen
+            private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tint; style = Paint.Style.FILL }
+            private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = tint; style = Paint.Style.STROKE; strokeWidth = 3f; strokeCap = Paint.Cap.ROUND
+            }
+            private val shape = Path().apply {
+                fillType = Path.FillType.EVEN_ODD
+                if (isArch) {
+                    moveTo(50f, 4f); lineTo(94f, 94f); lineTo(70f, 94f)
+                    lineTo(50f, 56f); lineTo(30f, 94f); lineTo(6f, 94f); close()
+                } else {
+                    arcTo(RectF(24f, 12f, 76f, 64f), 180f, 180f, false); close()   // head (dome)
+                    addCircle(40f, 26f, 3.2f, Path.Direction.CW)                    // eyes (cut out)
+                    addCircle(60f, 26f, 3.2f, Path.Direction.CW)
+                    addRoundRect(RectF(24f, 42f, 76f, 78f), 6f, 6f, Path.Direction.CW)   // body
+                    addRoundRect(RectF(14f, 42f, 21f, 70f), 3.5f, 3.5f, Path.Direction.CW)  // arms
+                    addRoundRect(RectF(79f, 42f, 86f, 70f), 3.5f, 3.5f, Path.Direction.CW)
+                    addRoundRect(RectF(34f, 78f, 43f, 94f), 4f, 4f, Path.Direction.CW)      // legs
+                    addRoundRect(RectF(57f, 78f, 66f, 94f), 4f, 4f, Path.Direction.CW)
+                }
+            }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val side = minOf(width, height).toFloat()
+                val inset = dp(3).toFloat()
+                val scale = (side - inset * 2) / 100f
+                canvas.save()
+                canvas.translate((width - side) / 2f + inset, (height - side) / 2f + inset)
+                canvas.scale(scale, scale)
+                canvas.drawPath(shape, fill)
+                if (!isArch) {   // antennae
+                    canvas.drawLine(36f, 16f, 30f, 6f, line)
+                    canvas.drawLine(64f, 16f, 70f, 6f, line)
+                }
+                canvas.restore()
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)).apply { marginEnd = dp(16) }
         }
     }
     val art = if (name == "arch") archArt else androidArt
