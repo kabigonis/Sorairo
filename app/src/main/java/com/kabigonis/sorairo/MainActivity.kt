@@ -826,13 +826,22 @@ class MainActivity : AppCompatActivity() {
         val music = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            // Side bar: the title does not fit, so a tap on the visualizer plays/pauses and pops the title out.
-            setOnClickListener { v ->
-                if (barIsVertical()) {
-                    togglePlay()
-                    showBarFlyout(song.text.toString(), v)
+            // The whole module is the tap target (full bar height), not just the small visualizer or title.
+            minimumHeight = dp(BAR_H_DP)
+            // Top/bottom bar: one tap plays/pauses. Side bar: the title does not fit, so one tap pops it out
+            // and a double tap plays/pauses.
+            val taps = GestureDetector(this@MainActivity, object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: MotionEvent): Boolean = true
+                override fun onSingleTapUp(e: MotionEvent): Boolean {
+                    if (barIsVertical()) showBarFlyout(song.text.toString(), this@apply) else togglePlay()
+                    return true
                 }
-            }
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    if (barIsVertical()) togglePlay()
+                    return true
+                }
+            })
+            setOnTouchListener { _, ev -> taps.onTouchEvent(ev) }
         }
         wsLabels.clear()
         for (i in 0..4) {
@@ -860,7 +869,6 @@ class MainActivity : AppCompatActivity() {
             ellipsize = TextUtils.TruncateAt.END
             maxWidth = maxOf(dp(100), dm.widthPixels / 2 - dp(230))
             visibility = View.GONE
-            setOnClickListener { togglePlay() }
         }
         music.addView(song)
         clock = ClockView(this, p.cBlue).apply {

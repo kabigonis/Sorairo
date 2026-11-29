@@ -125,6 +125,10 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
         (modules[MOD_WS] as? LinearLayout)?.orientation = if (v) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         (modules[MOD_MUSIC] as? LinearLayout)?.let { m ->
             m.orientation = if (v) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            // Bigger tap target: the full bar thickness on a side bar, the full bar height on a top/bottom bar.
+            m.gravity = if (v) Gravity.CENTER else Gravity.CENTER_VERTICAL
+            m.minimumWidth = if (v) act.dp(BAR_SIDE_DP - 12) else 0
+            m.minimumHeight = if (v) act.dp(48) else act.dp(BAR_H_DP)
             for (i in 0 until m.childCount) {
                 val c = m.getChildAt(i)
                 if (c is VisualizerView) {
