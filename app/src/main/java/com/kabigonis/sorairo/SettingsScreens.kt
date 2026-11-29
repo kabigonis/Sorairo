@@ -580,7 +580,7 @@ internal fun MainActivity.fillStyleSettings() {
         setLayoutRatio(curWs, ratios[(ratios.indexOf(current).coerceAtLeast(0) + 1) % ratios.size])
         fillStyleSettings()
     }
-    row("layout scope", if (layoutScopeAll()) "all workspaces" else "this workspace") {
+    row("ratio scope", if (layoutScopeAll()) "all workspaces" else "this workspace") {
         val makeAll = !layoutScopeAll()
         val currentMode = layoutModeFor(curWs)
         val currentRatio = (layoutRatioFor(curWs) * 100).toInt()

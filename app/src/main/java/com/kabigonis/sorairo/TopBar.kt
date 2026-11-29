@@ -70,7 +70,7 @@ internal fun MainActivity.cycleBarMode() {
 internal fun MainActivity.updateWsBar() {
     wsLabels.forEachIndexed { i, t ->
         if (i == curWs) {
-            t.text = "●"
+            t.text = layoutGlyph(layoutModeFor(i))
             t.setTextColor(pal.cFg)
         } else {
             t.text = "${i + 1}"
