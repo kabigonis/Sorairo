@@ -1,5 +1,7 @@
 package com.kabigonis.sorairo
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.graphics.Rect
 import android.content.Context
