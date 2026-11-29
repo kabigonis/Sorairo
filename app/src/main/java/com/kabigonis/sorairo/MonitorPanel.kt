@@ -363,7 +363,7 @@ internal fun MainActivity.fetchInto(sb: SpannableStringBuilder) {
     kv("SD", if (sd != null) disk(sd) else "not inserted")
     sb.add("\n⚙ Software ───────────\n", p.cDim)
     kv("OS", "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
-    kv("Kernel", System.getProperty("os.version") ?: "?")
+    kv("Kernel", (System.getProperty("os.version") ?: "?").replace(Regex("-g[0-9a-f]{7,}.*$"), ""))
     kv("Shell", "Sorairo")
     kv("Apps", "${apps.size} (${allApps.size - apps.size} hidden)")
     kv("Theme", pal.name)
