@@ -4,6 +4,8 @@ import android.Manifest
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.content.pm.PackageManager
@@ -138,7 +140,10 @@ internal fun MainActivity.isMediaMuted(): Boolean {
 internal fun MainActivity.refreshBarIcons(bm: BatteryManager) {
     if (!iconBarInitialized) return
     val pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
-    barBattery.update(pct / 100f, bm.isCharging)
+    // Some chargers report "not charging" while plugged in, so look at the plug as well (the battery popup does too).
+    val plugged = (registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        ?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+    barBattery.update(pct / 100f, bm.isCharging || plugged)
     barAudio.set(isMediaMuted())
     val st = netState()
     barWifi.set(st.connected, st.arcs)

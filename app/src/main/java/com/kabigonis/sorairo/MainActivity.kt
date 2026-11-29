@@ -373,10 +373,10 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var song: TextView
     internal lateinit var battText: TextView
     internal lateinit var iconBar: LinearLayout
-    internal lateinit var barBattery: BatteryIconView
-    internal lateinit var barDisplay: DisplayIconView
-    internal lateinit var barAudio: AudioIconView
-    internal lateinit var barWifi: WifiIconView
+    internal lateinit var barBattery: OmarchyBatteryIconView
+    internal lateinit var barDisplay: OmarchyDisplayIconView
+    internal lateinit var barAudio: OmarchyAudioIconView
+    internal lateinit var barWifi: OmarchyWifiIconView
     internal val barButtons = HashMap<BarKind, BarIconButton>()
     /** The single active top-bar panel/calendar popup. */
     internal var activePopup: AlertDialog? = null
@@ -855,10 +855,13 @@ class MainActivity : AppCompatActivity() {
         // Legacy text view, kept off-screen: the battery now lives in the icon row.
         battText = txt(13f, p.cFg)
         barButtons.clear()
-        barBattery = BatteryIconView(this, p.cFg, p.cBg or (0xFF shl 24))
-        barDisplay = DisplayIconView(this, p.cFg)
-        barAudio = AudioIconView(this, p.cFg)
-        barWifi = WifiIconView(this, p.cFg)
+        // Drawn like the action tray glyphs; restyleOmarchyActionTray() gives them the tray's tint and outline.
+        barBattery = OmarchyBatteryIconView(this)
+        barDisplay = OmarchyDisplayIconView(this)
+        barAudio = OmarchyAudioIconView(this)
+        barWifi = OmarchyWifiIconView(this)
+        listOf<OmarchyStatusIconView>(barBattery, barDisplay, barAudio, barWifi)
+            .forEach { it.setStyle(p.cFg, 0, p.cBg or (0xFF shl 24)) }
         fun barButton(kind: BarKind, glyph: View, gw: Int, gh: Int, open: () -> Unit): BarIconButton {
             val b = BarIconButton(this, glyph, p.cBlue, dp(gw), dp(gh))
             b.setOnClickListener { open() }
@@ -868,10 +871,10 @@ class MainActivity : AppCompatActivity() {
         // Each glyph is its own movable bar module. iconBar stays as an empty, zero-width marker the
         // panels use to find the bar's bottom edge.
         iconBar = LinearLayout(this)
-        val wifiBtn = barButton(BarKind.WIFI, barWifi, 17, 15) { showNetworkPanel() }
-        val audioBtn = barButton(BarKind.AUDIO, barAudio, 17, 15) { showAudioPanel() }
-        val displayBtn = barButton(BarKind.DISPLAY, barDisplay, 17, 15) { showDisplayPanel() }
-        val batteryBtn = barButton(BarKind.BATTERY, barBattery, 10, 17) { showBatteryPanel() }
+        val wifiBtn = barButton(BarKind.WIFI, barWifi, 16, 16) { showNetworkPanel() }
+        val audioBtn = barButton(BarKind.AUDIO, barAudio, 16, 16) { showAudioPanel() }
+        val displayBtn = barButton(BarKind.DISPLAY, barDisplay, 16, 16) { showDisplayPanel() }
+        val batteryBtn = barButton(BarKind.BATTERY, barBattery, 16, 16) { showBatteryPanel() }
         // Every element of the bar is a movable module placed by WaybarLayout (see BarLayout.kt).
         bar.addModule(MOD_WS, left)
         bar.addModule(MOD_MUSIC, music)
@@ -1085,6 +1088,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContentView(root)
+        // A rebuild (e.g. switching theme) swaps in a brand-new root, but Android does not dispatch the window insets
+        // to it again. Without them the workspace had no bottom padding, so the bottom windows ran off the screen.
+        // Apply the current insets straight away and ask for a fresh dispatch as well.
+        ViewCompat.getRootWindowInsets(window.decorView)?.let {
+            lastInsets = it
+            applyContentPadding(it)
+        }
+        root.post { ViewCompat.requestApplyInsets(root) }
         updateWsBar()
         updateStatus()
         refreshIsland()
