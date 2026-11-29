@@ -88,6 +88,24 @@ internal fun MainActivity.logoDrawable(): Drawable? {
     }
 }
 
+/** Simple blocky Android robot (each '#' is two block characters wide so the pixels come out roughly square). */
+private val androidBlockArt: String = listOf(
+    "....#.....#....",
+    ".....#...#.....",
+    "....#######....",
+    "...#########...",
+    "...##.###.##...",
+    "...#########...",
+    "...............",
+    "##.#########.##",
+    "##.#########.##",
+    "##.#########.##",
+    "##.#########.##",
+    "...#########...",
+    "....##...##....",
+    "....##...##...."
+).joinToString("\n") { row -> row.map { if (it == '#') "\u2588\u2588" else "  " }.joinToString("") }
+
 internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
     val p = pal
     val name = logoNames[prefs.getInt("logo", 0).coerceIn(0, logoNames.size - 1)]
@@ -142,7 +160,7 @@ internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
             layoutParams = LinearLayout.LayoutParams(dp(sizeDp * 5 / 6), dp(sizeDp * 5 / 6)).apply { marginEnd = dp(16) }
         }
     }
-    val art = if (name == "arch") archArt else androidArt
+    val art = if (name == "arch") archArt else androidBlockArt
     val artCols = art.lines().maxOf { it.length }
     // The font size follows the width of the fetch window: the art gets ~30% of the row, clamped to 5-8sp, so a wide
     // window gets a bigger logo and a narrow one keeps the info column readable.
