@@ -277,14 +277,26 @@ internal fun MainActivity.refreshFetch(ws: Int) {
     fetchInfos[ws]?.text = fetchText()
 }
 
-/** Swaps only the logo in every fetch panel, so changing it doesn't rebuild the whole launcher (no flash). */
+/**
+ * Swaps only the logo in every fetch panel, so changing it doesn't rebuild the whole launcher (no flash). The old logo
+ * fades out and the new one fades in. The new logo is always built from the current setting, so quick repeated taps
+ * end on the right one.
+ */
 internal fun MainActivity.refreshFetchLogos() {
     for (info in fetchInfos) {
         val row = info?.parent as? LinearLayout ?: continue
-        for (i in row.childCount - 1 downTo 0) {
-            if (row.getChildAt(i) !== info) row.removeViewAt(i)
+        val swap = {
+            for (i in row.childCount - 1 downTo 0) {
+                if (row.getChildAt(i) !== info) row.removeViewAt(i)
+            }
+            logoView()?.let { v ->
+                v.alpha = 0f
+                row.addView(v, 0)
+                v.animate().alpha(1f).setDuration(200L).start()
+            }
         }
-        logoView()?.let { row.addView(it, 0) }
+        val old = (0 until row.childCount).map { row.getChildAt(it) }.firstOrNull { it !== info }
+        if (old == null) swap() else old.animate().alpha(0f).setDuration(130L).withEndAction { swap() }.start()
     }
 }
 
