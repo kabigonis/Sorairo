@@ -116,11 +116,66 @@ internal fun MainActivity.tileView(ws: Int, id: String): View? = when (id) {
     else -> null
 }
 
+private val moveHintAnimators = java.util.WeakHashMap<MainActivity, ValueAnimator>()
+
+/**
+ * Slides the "move: tap another window" bar in and out (its height and a fade) instead of
+ * popping. The windows below it resize along with it, like they do for any other layout change.
+ */
+internal fun MainActivity.setMoveHintVisible(show: Boolean) {
+    moveHintAnimators.remove(this)?.cancel()
+    val lp = moveHint.layoutParams as android.widget.LinearLayout.LayoutParams
+    val full = dp(22)
+    val from = if (moveHint.visibility == View.VISIBLE) lp.height.coerceIn(0, full) else 0
+    val to = if (show) full else 0
+    if (from == to) {
+        if (!show) {
+            moveHint.visibility = View.GONE
+            lp.height = full
+            moveHint.layoutParams = lp
+            moveHint.alpha = 1f
+        }
+        return
+    }
+    lp.height = from
+    moveHint.alpha = from / full.toFloat()
+    moveHint.layoutParams = lp
+    moveHint.visibility = View.VISIBLE
+    val anim = ValueAnimator.ofInt(from, to)
+    anim.duration = 220L
+    anim.interpolator = android.view.animation.DecelerateInterpolator()
+    anim.addUpdateListener {
+        val h = it.animatedValue as Int
+        lp.height = h
+        moveHint.alpha = h / full.toFloat()
+        moveHint.layoutParams = lp
+    }
+    anim.addListener(object : AnimatorListenerAdapter() {
+        private var cancelled = false
+        override fun onAnimationCancel(animation: Animator) {
+            cancelled = true
+        }
+
+        override fun onAnimationEnd(animation: Animator) {
+            if (moveHintAnimators[this@setMoveHintVisible] === anim) {
+                moveHintAnimators.remove(this@setMoveHintVisible)
+            }
+            if (cancelled || show) return
+            moveHint.visibility = View.GONE
+            lp.height = full
+            moveHint.layoutParams = lp
+            moveHint.alpha = 1f
+        }
+    })
+    moveHintAnimators[this] = anim
+    anim.start()
+}
+
 internal fun MainActivity.endMove() {
     val index = moveSource[curWs]
     if (index < 0) return
     moveSource[curWs] = -1
-    moveHint.visibility = View.GONE
+    setMoveHintVisible(false)
     tileView(curWs, tileIds[index])?.let { v ->
         v.animate().cancel(); v.alpha = 1f
         (v.background as? GradientDrawable)?.setStroke(dp(2), pal.cDim)
@@ -130,7 +185,7 @@ internal fun MainActivity.endMove() {
 internal fun MainActivity.startMove(ws: Int, id: String) {
     if (ws != curWs) return
     endMove(); moveSource[ws] = tileIds.indexOf(id)
-    moveHint.visibility = View.VISIBLE
+    setMoveHintVisible(true)
     tileView(ws, id)?.let { v ->
         (v.background as? GradientDrawable)?.setStroke(dp(3), pal.cAccent)
         v.animate().alpha(0.55f).setDuration(250).withEndAction {
