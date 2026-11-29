@@ -566,6 +566,18 @@ class MainActivity : AppCompatActivity() {
         GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
                 if (moveSource[curWs] >= 0) return false
+                // Side bar: workspaces move vertically, so the drawer opens with a sideways swipe instead.
+                if (barIsVertical()) {
+                    if (mode != "terminal" && e1 != null &&
+                        abs(e2.x - e1.x) > dp(80) && abs(vx) > 800 && abs(vy) < abs(vx)
+                    ) {
+                        if (touchDownStartedInCurrentQueue()) return false
+                        if (barContainsScreenPoint(e1.rawX, e1.rawY)) return false
+                        openDrawer()
+                        return true
+                    }
+                    return false
+                }
                 if (mode != "terminal" && e1 != null &&
                     e1.y - e2.y > dp(80) && vy < -800 && abs(vx) < abs(vy)
                 ) {
@@ -1141,7 +1153,7 @@ class MainActivity : AppCompatActivity() {
         inner class VH(val box: FrameLayout) : RecyclerView.ViewHolder(box)
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
-            VH(FrameLayout(parent.context).apply { layoutParams = ViewGroup.LayoutParams(-1, -1) })
+            VH(ScrollGuardFrame(parent.context).apply { layoutParams = ViewGroup.LayoutParams(-1, -1) })
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             holder.box.removeAllViews()
