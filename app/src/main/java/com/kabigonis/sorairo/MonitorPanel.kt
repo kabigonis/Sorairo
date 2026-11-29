@@ -152,9 +152,9 @@ internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
             if (avail > 0) {
                 val dm = resources.displayMetrics
                 val adv = paint.measureText("M") / paint.textSize
-                val target = avail * 0.30f - dp(16)
+                val target = avail * 0.36f - dp(16)
                 val lo = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 5f, dm)
-                val hi = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 8f, dm)
+                val hi = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 10f, dm)
                 val px = (target / (artCols * adv)).coerceIn(lo, hi)
                 if (kotlin.math.abs(px - textSize) > 0.5f) setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px)
             }
