@@ -54,7 +54,7 @@ internal fun MainActivity.buildFetch(ws: Int): View {
     }
     logoView()?.let { r.addView(it) }
     val info = txt(11.5f, termFg()).apply {
-        setLineSpacing(0f, 1.08f)
+        setLineSpacing(0f, 0.92f)
         includeFontPadding = false
         text = fetchText()
     }
@@ -143,13 +143,29 @@ internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
         }
     }
     val art = if (name == "arch") archArt else androidArt
-    return TextView(this).apply {
+    val artCols = art.lines().maxOf { it.length }
+    // The font size follows the width of the fetch window: the art gets ~30% of the row, clamped to 5-8sp, so a wide
+    // window gets a bigger logo and a narrow one keeps the info column readable.
+    return object : TextView(this) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val avail = MeasureSpec.getSize(widthMeasureSpec)
+            if (avail > 0) {
+                val dm = resources.displayMetrics
+                val adv = paint.measureText("M") / paint.textSize
+                val target = avail * 0.30f - dp(16)
+                val lo = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 5f, dm)
+                val hi = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 8f, dm)
+                val px = (target / (artCols * adv)).coerceIn(lo, hi)
+                if (kotlin.math.abs(px - textSize) > 0.5f) setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px)
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }.apply {
         text = art
         typeface = Typeface.MONOSPACE
-        // Small enough that the whole 34-38 column art fits next to the info, tight lines so it keeps its shape.
-        textSize = 7f
+        textSize = 6f
         includeFontPadding = false
-        setLineSpacing(0f, 0.95f)
+        setLineSpacing(0f, 0.92f)
         setHorizontallyScrolling(true)
         setTextColor(if (name == "arch") p.cBlue else p.cGreen)
         layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(16) }
