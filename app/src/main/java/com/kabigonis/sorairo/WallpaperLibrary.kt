@@ -41,6 +41,13 @@ import com.kabigonis.sorairo.MainActivity.WallpaperMergePlan
 // Moved verbatim from MainActivity.kt as extension functions on MainActivity.
 
 // ================= wallpaper / status =================
+/** How far the wallpaper may drift to each side (dp): strength 0 = low, 1 = medium (default), 2 = high. */
+internal fun MainActivity.parallaxRangeDp(): Int = when (prefs.getInt("wallpaper_parallax_strength", 1)) {
+    0 -> 18
+    2 -> 80
+    else -> 45
+}
+
 /**
  * Moves the wallpaper slightly behind workspace swipes instead of making it feel
  * completely fixed. The 8% horizontal overscan keeps edges covered while shifting.
@@ -57,9 +64,9 @@ internal fun MainActivity.updateWallpaperParallaxScale() {
     wall.scaleType = ImageView.ScaleType.CENTER_CROP
     val width = wall.width
     if (width > 0) {
-        // 36dp total horizontal overscan covers the full +/-18dp parallax travel.
-        // Uniform X/Y scaling preserves the artwork's original proportions.
-        val scale = (width + dp(36)).toFloat() / width.toFloat()
+        // The overscan (2 x the drift range) covers the full +/- parallax travel on both sides.
+        // Uniform X/Y scaling preserves the artwork's original proportions: a bigger drift only zooms in a little.
+        val scale = (width + dp(2 * parallaxRangeDp())).toFloat() / width.toFloat()
         wall.scaleX = scale
         wall.scaleY = scale
     }
@@ -75,7 +82,8 @@ internal fun MainActivity.updateWallpaperParallax(progress: Float) {
     // Going to a later workspace drifts the wallpaper left, except beside a left bar, where it drifts right:
     // on a side bar the wallpaper always moves away from the bar.
     val direction = if (barDock() == DOCK_LEFT) -1f else 1f
-    wall.translationX = (direction * (0.5f - fraction) * dp(36)).coerceIn(-dp(18).toFloat(), dp(18).toFloat())
+    val range = dp(parallaxRangeDp()).toFloat()
+    wall.translationX = (direction * (0.5f - fraction) * 2f * range).coerceIn(-range, range)
 }
 
 internal fun MainActivity.wallpaperDir(): File = File(filesDir, "wallpapers").apply { mkdirs() }
@@ -477,12 +485,19 @@ internal fun MainActivity.buildWallpaperOptionsSection(target: LinearLayout) {
         updateWallpaperParallax(curWs.toFloat())
         fillWallpaperSettings()
     }
+    option("parallax strength", when (prefs.getInt("wallpaper_parallax_strength", 1)) { 0 -> "low"; 2 -> "high"; else -> "medium" }) {
+        val next = (prefs.getInt("wallpaper_parallax_strength", 1) + 1) % 3
+        prefs.edit().putInt("wallpaper_parallax_strength", next).apply()
+        updateWallpaperParallaxScale()
+        updateWallpaperParallax(curWs.toFloat())
+        fillWallpaperSettings()
+    }
     option("home & lock sync", if (prefs.getBoolean("wallpaper_home_lock_sync", true)) "on" else "off") {
         prefs.edit().putBoolean("wallpaper_home_lock_sync", !prefs.getBoolean("wallpaper_home_lock_sync", true)).apply()
         fillWallpaperSettings()
     }
     target.addView(txt(10f, p.cDim,
-        "Parallax preserves image proportions and adds only the space needed for workspace movement. When sync is off, selecting a wallpaper asks which screen to update. Theme auto-follow updates Sorairo and the Android wallpaper; home & lock sync controls whether both screens are updated."),
+        "Parallax preserves image proportions and adds only the space needed for workspace movement; a stronger setting zooms in slightly more. When sync is off, selecting a wallpaper asks which screen to update. Theme auto-follow updates Sorairo and the Android wallpaper; home & lock sync controls whether both screens are updated."),
         LinearLayout.LayoutParams(-1, -2))
 }
 
