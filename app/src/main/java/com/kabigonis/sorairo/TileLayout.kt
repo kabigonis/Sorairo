@@ -68,7 +68,7 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
 
     fun configure(newMode: String, newRatio: Float, newOrder: List<String>,
                   newVisible: Set<String>, animate: Boolean = true) {
-        val nextMode = newMode.takeIf { it in setOf("dwindle", "master", "columns", "rows") } ?: "dwindle"
+        val nextMode = newMode.takeIf { it in setOf("dwindle", "columns", "rows") } ?: "dwindle"
         val nextRatio = newRatio.coerceIn(0.3f, 0.7f)
         val nextOrder = (newOrder.filter { it in setOf("terminal", "pinned", "bottom") } +
             listOf("terminal", "pinned", "bottom")).distinct()
@@ -134,20 +134,6 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
                 ids.forEachIndexed { i, id ->
                     val left = l + i * (each + gap)
                     put(id, left, t, if (i == ids.lastIndex) l + rw - left else each, rh)
-                }
-            }
-            mode == "master" -> {
-                // Master keeps the first window prominent; the remaining windows
-                // share a vertical stack on the right.
-                val leftWidth = ((rw - gap) * ratio).toInt().coerceIn(0, (rw - gap).coerceAtLeast(0))
-                put(ids[0], l, t, leftWidth, rh)
-                val rightX = l + leftWidth + gap
-                val rightW = (l + rw - rightX).coerceAtLeast(0)
-                val rest = ids.drop(1)
-                val each = (rh - gap * (rest.size - 1)).coerceAtLeast(0) / rest.size
-                rest.forEachIndexed { i, id ->
-                    val top = t + i * (each + gap)
-                    put(id, rightX, top, rightW, if (i == rest.lastIndex) t + rh - top else each)
                 }
             }
             else -> {

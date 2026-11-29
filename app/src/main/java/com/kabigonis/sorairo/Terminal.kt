@@ -219,7 +219,7 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
                 "  bar <edge>     dock the bar: top|bottom|left|right (or long-press an empty part of it and drag)",
                 "  fetch          refresh system info",
                 "  panel <mode>   set bottom window: monitor/player",
-                "  layout <name>  set layout: dwindle/master/columns/rows",
+                "  layout <name>  set layout: dwindle/columns/rows",
                 "  ratio <30-70>  set primary split percentage",
                 "  swap <a> <b>  swap terminal/pinned/bottom",
                 "  swap          swap focused window with next",
@@ -269,10 +269,10 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
             "fetch", "fastfetch", "neofetch" -> refreshFetch(ws)
             "layout" -> {
                 if (arg.isEmpty()) say("layout: ${layoutModeFor(ws)}", p.cGreen)
-                else if (arg in setOf("dwindle", "master", "columns", "rows")) {
+                else if (arg in setOf("dwindle", "columns", "rows")) {
                     setLayoutMode(ws, arg)
                     say("layout set to $arg", p.cGreen)
-                } else say("usage: layout dwindle|master|columns|rows", p.cDim)
+                } else say("usage: layout dwindle|columns|rows", p.cDim)
             }
             "swap" -> {
                 val names = arg.split(Regex("\\s+")).filter { it.isNotBlank() }

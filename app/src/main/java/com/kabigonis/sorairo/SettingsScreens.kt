@@ -571,8 +571,7 @@ internal fun MainActivity.fillStyleSettings() {
     }
     row("logo image / gif", "choose ›") { pickLogoFromStyle() }
     row("window layout", layoutModeFor(curWs)) {
-        val modes = listOf("dwindle", "master", "columns", "rows")
-        setLayoutMode(curWs, modes[(modes.indexOf(layoutModeFor(curWs)) + 1) % modes.size])
+        cycleWorkspaceLayout(announce = false)
         fillStyleSettings()
     }
     row("window ratio", "${(layoutRatioFor(curWs) * 100).toInt()}%") {

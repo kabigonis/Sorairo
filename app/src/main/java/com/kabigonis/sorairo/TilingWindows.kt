@@ -66,7 +66,7 @@ internal fun MainActivity.setWindowShown(ws: Int, id: String, shown: Boolean) {
 
 internal fun MainActivity.layoutModeFor(ws: Int): String {
     val key = if (layoutScopeAll()) "window_layout_mode_global" else "window_layout_mode_$ws"
-    return prefs.getString(key, "dwindle")?.takeIf { it in setOf("dwindle", "master", "columns", "rows") } ?: "dwindle"
+    return prefs.getString(key, "dwindle")?.takeIf { it in setOf("dwindle", "columns", "rows") } ?: "dwindle"
 }
 
 internal fun MainActivity.layoutRatioFor(ws: Int): Float {
