@@ -107,26 +107,34 @@ internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
         return object : View(this) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = p.cAccent
-                style = Paint.Style.STROKE
-                strokeWidth = 8f
-                strokeCap = Paint.Cap.SQUARE
-                strokeJoin = Paint.Join.MITER
+                style = Paint.Style.FILL
             }
-            private val path = Path()
+            // The real Omarchy mark, measured from fastfetch on an Omarchy install: two nested square rings on a
+            // 40x40 grid joined by short stubs, with gaps in the bottom edge and the inner top edge.
+            private val blocks = arrayOf(
+                floatArrayOf(0f, 0f, 40f, 3f),     // outer top
+                floatArrayOf(0f, 0f, 3f, 40f),     // outer left
+                floatArrayOf(37f, 0f, 40f, 40f),   // outer right
+                floatArrayOf(0f, 37f, 21f, 40f),   // outer bottom, left part
+                floatArrayOf(26f, 37f, 40f, 40f),  // outer bottom, right part
+                floatArrayOf(19f, 3f, 21f, 6f),    // stub: outer top to inner top
+                floatArrayOf(19f, 34f, 21f, 37f),  // stub: inner bottom to outer bottom
+                floatArrayOf(3f, 19f, 6f, 21f),    // stub: outer left to inner left
+                floatArrayOf(6f, 6f, 21f, 9f),     // inner top, left part
+                floatArrayOf(29f, 6f, 34f, 9f),    // inner top, right corner
+                floatArrayOf(6f, 6f, 9f, 34f),     // inner left
+                floatArrayOf(31f, 6f, 34f, 34f),   // inner right
+                floatArrayOf(6f, 31f, 34f, 34f)    // inner bottom
+            )
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
                 val side = minOf(width, height).toFloat()
-                val inset = dp(5).toFloat()
-                val scale = (side - inset * 2) / 100f
+                val inset = dp(3).toFloat()
+                val scale = (side - inset * 2) / 40f
                 canvas.save()
                 canvas.translate((width - side) / 2f + inset, (height - side) / 2f + inset)
                 canvas.scale(scale, scale)
-                path.reset()
-                path.moveTo(8f, 8f); path.lineTo(92f, 8f); path.lineTo(92f, 92f); path.lineTo(66f, 92f)
-                path.moveTo(8f, 8f); path.lineTo(8f, 92f); path.lineTo(50f, 92f); path.lineTo(50f, 76f)
-                path.lineTo(24f, 76f); path.lineTo(24f, 24f); path.lineTo(76f, 24f); path.lineTo(76f, 8f)
-                path.moveTo(76f, 24f); path.lineTo(76f, 76f); path.lineTo(50f, 76f)
-                canvas.drawPath(path, paint)
+                for (b in blocks) canvas.drawRect(b[0], b[1], b[2], b[3], paint)
                 canvas.restore()
             }
         }.apply {
