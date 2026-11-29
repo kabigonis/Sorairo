@@ -874,7 +874,7 @@ class MainActivity : AppCompatActivity() {
         val wifiBtn = barButton(BarKind.WIFI, barWifi, 16, 16) { showNetworkPanel() }
         val audioBtn = barButton(BarKind.AUDIO, barAudio, 16, 16) { showAudioPanel() }
         val displayBtn = barButton(BarKind.DISPLAY, barDisplay, 16, 16) { showDisplayPanel() }
-        val batteryBtn = barButton(BarKind.BATTERY, barBattery, 20, 20) { showBatteryPanel() }
+        val batteryBtn = barButton(BarKind.BATTERY, barBattery, 16, 16) { showBatteryPanel() }
         // Every element of the bar is a movable module placed by WaybarLayout (see BarLayout.kt).
         bar.addModule(MOD_WS, left)
         bar.addModule(MOD_MUSIC, music)
