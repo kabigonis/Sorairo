@@ -3,12 +3,14 @@ package com.kabigonis.sorairo
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
 import android.content.Context
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import kotlin.math.abs
 
@@ -27,9 +29,9 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
     private var lastWidth = 0
     private var lastHeight = 0
 
-    // A swap of window positions fades the moved windows out, places them, then fades them in.
-    private var swapToken = 0
-    private var swapPending = false
+    // A swap of window positions dissolves from a snapshot of the old arrangement into the new one.
+    private var swapAnimator: ValueAnimator? = null
+    private var swapSnapshot: BitmapDrawable? = null
 
     init { clipChildren = false }
 
@@ -116,46 +118,48 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
         }
     }
 
-    /** Stops a running swap fade and makes every window fully visible again. */
+    /** Stops a running swap dissolve and removes its snapshot. */
     private fun cancelSwapFade() {
-        swapToken++
-        swapPending = false
-        childrenForIds().values.forEach { it.animate().cancel(); it.alpha = 1f }
+        swapAnimator?.cancel()
+        swapAnimator = null
+        swapSnapshot?.let { overlay.remove(it) }
+        swapSnapshot = null
     }
 
-    /** Fades the windows that change place out, moves them, then fades them back in. */
+    /**
+     * Places the windows in their new spots straight away, then fades a snapshot of the old
+     * arrangement out on top, so the swap dissolves instead of jumping. Works on a picture of the
+     * old layout, so nothing else touching the windows' own opacity can break it.
+     */
     private fun fadeSwap() {
-        val children = childrenForIds()
-        val targets = calculateRects(width, height)
-        val moved = targets.filter { (id, r) ->
-            children[id]?.let { it.left != r.left || it.top != r.top || it.right != r.right || it.bottom != r.bottom } == true
-        }.keys.mapNotNull { children[it] }
-        val token = ++swapToken
-        children.values.forEach { it.animate().cancel() }
-        if (moved.isEmpty()) {
-            swapPending = false
-            children.values.forEach { it.alpha = 1f }
-            applyRects(targets)
+        cancelSwapFade()
+        val w = width
+        val h = height
+        val shot = try {
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { draw(Canvas(it)) }
+        } catch (_: Throwable) {
+            null
+        }
+        if (shot == null) {
+            applyRects(calculateRects(w, h))
             return
         }
-        swapPending = true
-        children.values.forEach { child ->
-            if (child in moved) {
-                child.animate().alpha(0f).setDuration(110L)
-                    .setInterpolator(AccelerateInterpolator()).start()
-            } else {
-                child.alpha = 1f
-            }
+        val drawable = BitmapDrawable(resources, shot).apply { setBounds(0, 0, w, h) }
+        swapSnapshot = drawable
+        overlay.add(drawable)
+        applyRects(calculateRects(w, h))
+        swapAnimator = ValueAnimator.ofInt(255, 0).apply {
+            duration = 260L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { drawable.alpha = it.animatedValue as Int }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    overlay.remove(drawable)
+                    if (swapSnapshot === drawable) swapSnapshot = null
+                }
+            })
+            start()
         }
-        postDelayed({
-            if (token != swapToken) return@postDelayed
-            swapPending = false
-            applyRects(calculateRects(width, height))
-            moved.forEach {
-                it.animate().alpha(1f).setDuration(170L)
-                    .setInterpolator(DecelerateInterpolator()).start()
-            }
-        }, 115L)
     }
 
     private fun childrenForIds(): Map<String, View> =
@@ -284,7 +288,7 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
             animator.cancel()
             cancelSwapFade()
             applyRects(calculateRects(w, h))
-        } else if (!animator.isRunning && !swapPending) {
+        } else if (!animator.isRunning) {
             // A descendant (pins list, player, monitor...) asked for layout. Always
             // re-place every tile, otherwise those windows stay unlaid-out/blank.
             applyRects(calculateRects(w, h))
