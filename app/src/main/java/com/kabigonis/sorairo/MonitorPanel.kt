@@ -88,23 +88,20 @@ internal fun MainActivity.logoDrawable(): Drawable? {
     }
 }
 
-/** Simple blocky Android robot (each '#' is two block characters wide so the pixels come out roughly square). */
+/** Simplified outline Android robot: few characters, so it stays readable at a larger size than the detailed art. */
 private val androidBlockArt: String = listOf(
-    "....#.....#....",
-    ".....#...#.....",
-    "....#######....",
-    "...#########...",
-    "...##.###.##...",
-    "...#########...",
-    "...............",
-    "##.#########.##",
-    "##.#########.##",
-    "##.#########.##",
-    "##.#########.##",
-    "...#########...",
-    "....##...##....",
-    "....##...##...."
-).joinToString("\n") { row -> row.map { if (it == '#') "\u2588\u2588" else "  " }.joinToString("") }
+    "     \\        /     ",
+    "      .------.      ",
+    "    .'  o  o  '.    ",
+    "    '----------'    ",
+    "  .--. .------. .--.",
+    "  |  | |      | |  |",
+    "  |  | |      | |  |",
+    "  '--' |      | '--'",
+    "       '------'     ",
+    "        |    |      ",
+    "        '----'      "
+).joinToString("\n")
 
 internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
     val p = pal
