@@ -571,8 +571,7 @@ internal fun MainActivity.fillStyleSettings() {
     }
     row("logo image / gif", "choose ›") { pickLogoFromStyle() }
     row("window layout", layoutModeFor(curWs)) {
-        val modes = listOf("dwindle", "master", "columns", "rows")
-        setLayoutMode(curWs, modes[(modes.indexOf(layoutModeFor(curWs)) + 1) % modes.size])
+        cycleWorkspaceLayout(announce = false)
         fillStyleSettings()
     }
     row("window ratio", "${(layoutRatioFor(curWs) * 100).toInt()}%") {
@@ -581,7 +580,7 @@ internal fun MainActivity.fillStyleSettings() {
         setLayoutRatio(curWs, ratios[(ratios.indexOf(current).coerceAtLeast(0) + 1) % ratios.size])
         fillStyleSettings()
     }
-    row("layout scope", if (layoutScopeAll()) "all workspaces" else "this workspace") {
+    row("ratio scope", if (layoutScopeAll()) "all workspaces" else "this workspace") {
         val makeAll = !layoutScopeAll()
         val currentMode = layoutModeFor(curWs)
         val currentRatio = (layoutRatioFor(curWs) * 100).toInt()

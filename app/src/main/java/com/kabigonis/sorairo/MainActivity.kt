@@ -836,9 +836,14 @@ class MainActivity : AppCompatActivity() {
         }
         wsLabels.clear()
         for (i in 0..4) {
-            val t = txt(13f, p.cDim, "${i + 1}").apply {
-                setPadding(dp(8), dp(6), dp(8), dp(6))
-                setOnClickListener { pager.setCurrentItem(i, true) }
+            val t = txt(15f, p.cDim, "${i + 1}").apply {
+                gravity = Gravity.CENTER
+                minWidth = dp(30)
+                setPadding(dp(9), dp(7), dp(9), dp(7))
+                setOnClickListener {
+                    // Tapping the workspace you're already on cycles its layout, like Omarchy.
+                    if (i == curWs) cycleWorkspaceLayout() else pager.setCurrentItem(i, true)
+                }
             }
             wsLabels.add(t)
             left.addView(t)

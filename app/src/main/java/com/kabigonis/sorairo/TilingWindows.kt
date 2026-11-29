@@ -65,8 +65,8 @@ internal fun MainActivity.setWindowShown(ws: Int, id: String, shown: Boolean) {
 }
 
 internal fun MainActivity.layoutModeFor(ws: Int): String {
-    val key = if (layoutScopeAll()) "window_layout_mode_global" else "window_layout_mode_$ws"
-    return prefs.getString(key, "dwindle")?.takeIf { it in setOf("dwindle", "master", "columns", "rows") } ?: "dwindle"
+    // The layout mode always belongs to one workspace; only the ratio can be shared.
+    return prefs.getString("window_layout_mode_$ws", "dwindle")?.takeIf { it in setOf("dwindle", "columns", "rows") } ?: "dwindle"
 }
 
 internal fun MainActivity.layoutRatioFor(ws: Int): Float {
@@ -85,11 +85,9 @@ internal fun MainActivity.applyTileLayout(ws: Int, animate: Boolean = true) {
 }
 
 internal fun MainActivity.setLayoutMode(ws: Int, value: String) {
-    val edit = prefs.edit()
-    if (layoutScopeAll()) edit.putString("window_layout_mode_global", value)
-    else edit.putString("window_layout_mode_$ws", value)
-    edit.apply()
-    if (layoutScopeAll()) for (i in 0..4) applyTileLayout(i) else applyTileLayout(ws)
+    prefs.edit().putString("window_layout_mode_$ws", value).apply()
+    applyTileLayout(ws)
+    updateWsBar()
 }
 
 internal fun MainActivity.setLayoutRatio(ws: Int, value: Int) {
