@@ -162,7 +162,7 @@ internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
         }
     }.apply {
         text = art
-        typeface = Typeface.MONOSPACE
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         textSize = 6f
         includeFontPadding = false
         setLineSpacing(0f, 0.92f)
