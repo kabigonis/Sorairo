@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 import java.util.WeakHashMap
+import androidx.viewpager2.widget.ViewPager2
 
 // Docking for the bar: it can sit on the top, bottom, left or right edge. Long-press an empty part of the
 // bar and drag it toward the edge you want (WaybarLayout draws the preview); the choice is remembered.
@@ -77,6 +78,10 @@ internal fun MainActivity.applyBarDock(refresh: Boolean) {
     val oldBar = if (refresh) settledScreenRect(d.bar) else null
     val oldBody = if (refresh) settledScreenRect(d.body) else null
     d.bar.setVertical(vertical, refresh)
+    // Workspaces slide the same way the bar runs: up/down beside a side bar, left/right otherwise.
+    val ws = curWs
+    pager.orientation = if (vertical) ViewPager2.ORIENTATION_VERTICAL else ViewPager2.ORIENTATION_HORIZONTAL
+    pager.post { pager.setCurrentItem(ws, false) }
     d.content.removeView(d.bar)
     d.content.removeView(d.body)
     d.content.orientation = if (vertical) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
