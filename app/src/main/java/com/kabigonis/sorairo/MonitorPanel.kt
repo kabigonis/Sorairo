@@ -54,7 +54,7 @@ internal fun MainActivity.buildFetch(ws: Int): View {
     }
     logoView()?.let { r.addView(it) }
     val info = txt(11.5f, termFg()).apply {
-        setLineSpacing(0f, 1.08f)
+        setLineSpacing(0f, 0.92f)
         includeFontPadding = false
         text = fetchText()
     }
@@ -88,6 +88,21 @@ internal fun MainActivity.logoDrawable(): Drawable? {
     }
 }
 
+/** Simplified outline Android robot: few characters, so it stays readable at a larger size than the detailed art. */
+private val androidBlockArt: String = listOf(
+    "     \\        /     ",
+    "      .------.      ",
+    "    .'  o  o  '.    ",
+    "    '----------'    ",
+    "  .--. .------. .--.",
+    "  |  | |      | |  |",
+    "  |  | |      | |  |",
+    "  '--' |      | '--'",
+    "       '------'     ",
+    "        |    |      ",
+    "        '----'      "
+).joinToString("\n")
+
 internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
     val p = pal
     val name = logoNames[prefs.getInt("logo", 0).coerceIn(0, logoNames.size - 1)]
@@ -107,40 +122,68 @@ internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
         return object : View(this) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = p.cAccent
-                style = Paint.Style.STROKE
-                strokeWidth = 8f
-                strokeCap = Paint.Cap.SQUARE
-                strokeJoin = Paint.Join.MITER
+                style = Paint.Style.FILL
             }
-            private val path = Path()
+            // The real Omarchy mark, measured from fastfetch on an Omarchy install: two nested square rings on a
+            // 40x40 grid joined by short stubs, with gaps in the bottom edge and the inner top edge.
+            private val blocks = arrayOf(
+                floatArrayOf(0f, 0f, 40f, 3f),     // outer top
+                floatArrayOf(0f, 0f, 3f, 40f),     // outer left
+                floatArrayOf(37f, 0f, 40f, 40f),   // outer right
+                floatArrayOf(0f, 37f, 21f, 40f),   // outer bottom, left part
+                floatArrayOf(26f, 37f, 40f, 40f),  // outer bottom, right part
+                floatArrayOf(19f, 3f, 21f, 6f),    // stub: outer top to inner top
+                floatArrayOf(19f, 34f, 21f, 37f),  // stub: inner bottom to outer bottom
+                floatArrayOf(3f, 19f, 6f, 21f),    // stub: outer left to inner left
+                floatArrayOf(6f, 6f, 21f, 9f),     // inner top, left part
+                floatArrayOf(29f, 6f, 34f, 9f),    // inner top, right corner
+                floatArrayOf(6f, 6f, 9f, 34f),     // inner left
+                floatArrayOf(31f, 6f, 34f, 34f),   // inner right
+                floatArrayOf(6f, 31f, 34f, 34f)    // inner bottom
+            )
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
                 val side = minOf(width, height).toFloat()
-                val inset = dp(5).toFloat()
-                val scale = (side - inset * 2) / 100f
+                val inset = dp(3).toFloat()
+                val scale = (side - inset * 2) / 40f
                 canvas.save()
                 canvas.translate((width - side) / 2f + inset, (height - side) / 2f + inset)
                 canvas.scale(scale, scale)
-                path.reset()
-                path.moveTo(8f, 8f); path.lineTo(92f, 8f); path.lineTo(92f, 92f); path.lineTo(66f, 92f)
-                path.moveTo(8f, 8f); path.lineTo(8f, 92f); path.lineTo(50f, 92f); path.lineTo(50f, 76f)
-                path.lineTo(24f, 76f); path.lineTo(24f, 24f); path.lineTo(76f, 24f); path.lineTo(76f, 8f)
-                path.moveTo(76f, 24f); path.lineTo(76f, 76f); path.lineTo(50f, 76f)
-                canvas.drawPath(path, paint)
+                for (b in blocks) canvas.drawRect(b[0], b[1], b[2], b[3], paint)
                 canvas.restore()
             }
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)).apply { marginEnd = dp(16) }
+            // Omarchy mark is drawn a bit smaller than the text-art logos so it doesn't crowd the info column.
+            layoutParams = LinearLayout.LayoutParams(dp(sizeDp * 5 / 6), dp(sizeDp * 5 / 6)).apply { marginEnd = dp(16) }
         }
     }
-    val art = if (name == "arch") archArt else androidArt
-    return TextView(this).apply {
+    val art = if (name == "arch") archArt else androidBlockArt
+    val artCols = art.lines().maxOf { it.length }
+    // The font size follows the width of the fetch window: the art gets ~30% of the row, clamped to 5-8sp, so a wide
+    // window gets a bigger logo and a narrow one keeps the info column readable.
+    return object : TextView(this) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val avail = MeasureSpec.getSize(widthMeasureSpec)
+            if (avail > 0) {
+                val dm = resources.displayMetrics
+                val adv = paint.measureText("M") / paint.textSize
+                val target = avail * 0.36f - dp(16)
+                val lo = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 5f, dm)
+                val hi = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 10f, dm)
+                val px = (target / (artCols * adv)).coerceIn(lo, hi)
+                if (kotlin.math.abs(px - textSize) > 0.5f) setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px)
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }.apply {
         text = art
-        typeface = Typeface.MONOSPACE
-        textSize = 8f
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        textSize = 6f
         includeFontPadding = false
+        setLineSpacing(0f, 0.92f)
+        setHorizontallyScrolling(true)
         setTextColor(if (name == "arch") p.cBlue else p.cGreen)
-        layoutParams = LinearLayout.LayoutParams(dp(112), dp(112)).apply { marginEnd = dp(16) }
+        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(16) }
     }
 }
 
@@ -232,6 +275,29 @@ internal fun MainActivity.fetchText(): SpannableStringBuilder {
 
 internal fun MainActivity.refreshFetch(ws: Int) {
     fetchInfos[ws]?.text = fetchText()
+}
+
+/**
+ * Swaps only the logo in every fetch panel, so changing it doesn't rebuild the whole launcher (no flash). The old logo
+ * fades out and the new one fades in. The new logo is always built from the current setting, so quick repeated taps
+ * end on the right one.
+ */
+internal fun MainActivity.refreshFetchLogos() {
+    for (info in fetchInfos) {
+        val row = info?.parent as? LinearLayout ?: continue
+        val swap = {
+            for (i in row.childCount - 1 downTo 0) {
+                if (row.getChildAt(i) !== info) row.removeViewAt(i)
+            }
+            logoView()?.let { v ->
+                v.alpha = 0f
+                row.addView(v, 0)
+                v.animate().alpha(1f).setDuration(200L).start()
+            }
+        }
+        val old = (0 until row.childCount).map { row.getChildAt(it) }.firstOrNull { it !== info }
+        if (old == null) swap() else old.animate().alpha(0f).setDuration(130L).withEndAction { swap() }.start()
+    }
 }
 
 internal fun MainActivity.disk(path: String): String = try {
@@ -335,7 +401,7 @@ internal fun MainActivity.fetchInto(sb: SpannableStringBuilder) {
     kv("SD", if (sd != null) disk(sd) else "not inserted")
     sb.add("\n⚙ Software ───────────\n", p.cDim)
     kv("OS", "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
-    kv("Kernel", System.getProperty("os.version") ?: "?")
+    kv("Kernel", (System.getProperty("os.version") ?: "?").replace(Regex("-g[0-9a-f]{7,}.*$"), ""))
     kv("Shell", "Sorairo")
     kv("Apps", "${apps.size} (${allApps.size - apps.size} hidden)")
     kv("Theme", pal.name)

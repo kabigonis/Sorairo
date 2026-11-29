@@ -149,25 +149,48 @@ class MainActivity : AppCompatActivity() {
     )
     internal val opacities = listOf(40, 60, 85, 100)
     internal val launchModes = listOf("both", "drawer", "terminal")
-    internal val logoNames = listOf("android", "arch", "omarchy", "image", "none")
+    internal val logoNames = listOf("arch", "omarchy", "image", "none")
 
-    internal val androidArt = listOf(
-        "  ;,           ,;",
-        "   ';,.-----.,;'",
-        "  ,'           ',",
-        " /    O     O    \\",
-        "|                 |",
-        "'-----------------'"
-    ).joinToString("\n")
-    internal val archArt = listOf(
-        "       /\\",
-        "      /  \\",
-        "     /    \\",
-        "    /      \\",
-        "   /   ,,   \\",
-        "  /   |  |   \\",
-        " /_-''    ''-_\\"
-    ).joinToString("\n")
+    // The classic fastfetch / neofetch art for each logo (drawn small in monospace, see logoView()).
+    internal val androidArt = """
+         -o          o-
+          +hydNNNNdyh+
+        +mMMMMMMMMMMMMm+
+      `dMMm:NMMMMMMN:mMMd`
+      hMMMMMMMMMMMMMMMMMMh
+  ..  yyyyyyyyyyyyyyyyyyyy  ..
+.mMMm`MMMMMMMMMMMMMMMMMMMM`mMMm.
+:MMMM-MMMMMMMMMMMMMMMMMMMM-MMMM:
+:MMMM-MMMMMMMMMMMMMMMMMMMM-MMMM:
+:MMMM-MMMMMMMMMMMMMMMMMMMM-MMMM:
+:MMMM-MMMMMMMMMMMMMMMMMMMM-MMMM:
+-MMMM-MMMMMMMMMMMMMMMMMMMM-MMMM-
+ +yy+ MMMMMMMMMMMMMMMMMMMM +yy+
+      mMMMMMMMMMMMMMMMMMMm
+      `/++MMMMh++hMMMM++/`
+          MMMMo  oMMMM
+          MMMMo  oMMMM
+          oNMm-  -mMNs""".trimStart('\n')
+    internal val archArt = """
+                  -`
+                 .o+`
+                `ooo/
+               `+oooo:
+              `+oooooo:
+              -+oooooo+:
+            `/:-:++oooo+:
+           `/++++/+++++++:
+          `/++++++++++++++:
+         `/+++ooooooooooooo/`
+        ./ooosssso++osssssso+`
+       .oossssso-````/ossssss+`
+      -osssssso.      :ssssssso.
+     :osssssss/        osssso+++.
+    /ossssssss/        +ssssooo/-
+  `/ossssso+/:-        -:/+osssso+-
+ `+sso+:-`                 `.-/+oso:
+`++:.                           `-/+/
+.`                                 `/""".trimStart('\n')
     internal val omarchyArt = listOf(
         "████████████████",
         "██            ██",

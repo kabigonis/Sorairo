@@ -224,7 +224,7 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
                 "  swap <a> <b>  swap terminal/pinned/bottom",
                 "  swap          swap focused window with next",
                 "  focus next|prev  move focus highlight",
-                "  logo [name]    android/arch/omarchy/image/none",
+                "  logo [name]    arch/omarchy/image/none",
                 "  ws <1-5>       switch workspace",
                 "  theme [name]   change theme",
                 "  font [name]    change font",
@@ -385,7 +385,7 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
                     pickLogo.launch(arrayOf("image/*"))
                 } else {
                     prefs.edit().putInt("logo", i).apply()
-                    rebuild(false)
+                    refreshFetchLogos()
                     return
                 }
             }
