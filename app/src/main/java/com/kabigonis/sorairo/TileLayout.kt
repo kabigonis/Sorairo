@@ -26,6 +26,7 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
     private var lastWidth = 0
     private var lastHeight = 0
 
+
     init { clipChildren = false }
 
     var moveModeActive: () -> Boolean = { false }
@@ -223,10 +224,20 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
         val w = right - left
         val h = bottom - top
         if (w != lastWidth || h != lastHeight) {
+            val animating = animator.isRunning
             lastWidth = w
             lastHeight = h
-            animator.cancel()
-            applyRects(calculateRects(w, h))
+            if (animating && w > 0 && h > 0) {
+                // The window area changed size while an animation was running, for example the
+                // "move: tap another window" bar disappearing right after a swap. Snapping here
+                // is what made swaps teleport, so keep animating towards the new size instead.
+                val hidden = childrenForIds()
+                    .filter { (id, v) -> id !in visible && v.visibility == View.VISIBLE }.keys
+                animateTo(calculateRects(w, h), hidden)
+            } else {
+                animator.cancel()
+                applyRects(calculateRects(w, h))
+            }
         } else if (!animator.isRunning) {
             // A descendant (pins list, player, monitor...) asked for layout. Always
             // re-place every tile, otherwise those windows stay unlaid-out/blank.

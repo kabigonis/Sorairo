@@ -237,7 +237,7 @@ internal fun MainActivity.showNetworkPanel() {
             showSecureGrantHelp()
             return
         }
-        requireSudo("Change Private DNS") { chooseDnsNow(i) }
+        chooseDnsNow(i)
     }
     val dnsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     for ((i, n) in names.withIndex()) {
@@ -251,11 +251,9 @@ internal fun MainActivity.showNetworkPanel() {
                 if (!hasSecureSettings()) {
                     showSecureGrantHelp()
                 } else {
-                    requireSudo("Change Private DNS") {
-                        askCustomDns { host ->
-                            setPrivateDns(3, host)
-                            reopenAfterCustom()
-                        }
+                    askCustomDns { host ->
+                        setPrivateDns(3, host)
+                        reopenAfterCustom()
                     }
                 }
                 true
