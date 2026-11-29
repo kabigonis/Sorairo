@@ -3,11 +3,81 @@
 James is online and working on this project on weekends (Sat and Sun).
 
 **Repository:** `kabigonis/Sorairo`  
-**Package:** `com.kabigonis.sorairo`  
+**Installed application ID:** `com.kabigonis.sorairo` (renamed on 30 November 2026; previously `com.example.ipadlauncher`)  
+**Code namespace:** `com.kabigonis.sorairo`  
 **Platform:** Android, tablet-first; tested by the developer on a Lenovo TB351FU / Android 16  
 **Project direction:** Omarchy/Hyprland-inspired Android launcher with workspaces, tiling-style windows, terminal-like launch, status bar, system panels, wallpapers, and media controls.
 
 > Scope and accuracy: this log combines the repository's GitHub PR/commit history, the prior development notes in `docs/devlog/`, and the project work explicitly discussed in ChatGPT. CI success is recorded separately from physical tablet testing. Where the available record does not establish a device-test result, it is marked as not recorded rather than assumed.
+
+## 30 November 2026 — Side workspaces, monitor, app ID, and ADB guide
+
+### PR #97 — Side-bar workspaces and wallpaper parallax
+- Squash-merged into `main` as `4e3bbf58648fec47273bac470089b71b783fbb18`.
+- The `side-workspaces` branch is no longer present in the current branch search.
+- Commits:
+  - `d0ea1ea`: side-bar workspaces slide vertically; drawer opens with a sideways swipe; adds `ScrollGuard.kt`.
+  - `7ab4a8e`: wallpaper parallax drifts away from the bar on the left dock.
+  - `e0341f2`: incorrect direction change (drifts left on every dock), sent by mistake.
+  - `670b2fc`: reverts `e0341f2`.
+  - `ac1fccf`: parallax strength setting — low ±18dp, medium ±45dp (default), high ±80dp; uniform scale without stretching.
+  - `0a6ad36`: on side bars, next workspace moves wallpaper toward the bar (left dock → left, right dock → right); top/bottom behavior remains next → left.
+- PR Build APK run #437 passed for the final PR head. Main Build APK run #438 was mentioned, but its final result is not verified in the available record.
+- Tablet test recorded by the user: with `ac1fccf`, workspace sequence 1→5→1 on both side docks showed even, symmetric drift. The later requested toward-the-bar direction in `0a6ad36` was not tablet-tested.
+
+### PR #98 — Headphone tap area
+- Merged from `headphone-tap-area`; the side-bar headphone note gets a full-width 52×44dp tap area.
+- Only `BarLayout.kt` changed.
+- Main-branch build result and physical tablet validation are not recorded.
+
+### PR #99 — Fetch monitor uptime
+- Merged from `fetch-uptime`.
+- Removes CPU temperature from Fetch because the tablet's thermal zones were unreadable and showed `cpu n/a`; temperature is battery-only.
+- Uptime now refreshes live every minute and uses a format such as `1d 0h 40m`; fixes the freeze when the panel was drawn.
+- Only `MonitorPanel.kt` changed.
+- User tablet screenshot showed `Up 1d 1h 7m`. Exact comparison with Android Settings → About tablet → Status was not recorded.
+
+### PR #100 — Rename application ID
+- Squash-merged as `845055ee36ea2bfa0adc564d9a7bf00abfd7ad4c`.
+- Changes the installed application ID from `com.example.ipadlauncher` to `com.kabigonis.sorairo`; the old `ipadlauncher` ID was a leftover from before the Sorairo rebrand.
+- Important correction: before this PR, `com.kabigonis.sorairo` was the code namespace, not the installed application ID.
+- Only `app/build.gradle.kts` changed.
+- Android treats the renamed ID as a different app: reinstall, choose it as the Home app, redo the optional ADB grant, and uninstall the old app if desired.
+- PR Build APK run #443 passed. A separate main-branch Build APK result after this merge is not verified here.
+
+### PR #101 — ADB setup guide
+- Squash-merged as `a31dbc4a2a7a477e20b5d6d35c8a26e48a13f5bb`.
+- Adds `AdbSetupGuide.kt`: compact `~/adb-setup` popup with Termux and Wireless debugging steps, individual command-copy controls, dim port/pairing-code placeholders (the user types those values after pasting), inline “copied” feedback instead of a toast, and a green status line when the optional grant is detected.
+- Battery and network panel hints open the guide; it also opens from Settings → Permissions and the `battery adb` terminal command.
+- PR Build APK run #446 passed. A separate main-branch Build APK result after this merge is not verified here.
+- User tested the popup on the old app while the grant was already present. Full first-time setup from scratch on the renamed app has not been tested.
+
+**Build verification boundary:** PR runs #443 and #446 passed. The final main-branch Build APK run after the PR #101 merge has not been verified in the available Actions records; do not label it green until checked.
+
+## Next update (planned): Fish tank — not started
+
+A virtual fish tank in its own Sorairo window, participating in the existing tiling/window system like the other windows.
+
+- Fish care: feeding, clean water, and per-fish hunger, health, and mood.
+- Persist fish, stats, tank cleanliness, and decorations; restore them after closing/restarting Sorairo.
+- Time continues to pass while the tank is closed. On reopen, calculate elapsed time from the last saved timestamp; do not keep a background service running.
+- Use the current Omarchy theme colors.
+- Animate the tank only while its window is visible.
+
+**Decisions to ask the user before implementation:**
+1. Are fish added through a shop/currency system, or are they freely available?
+2. Can fish die, or can they only become sick?
+3. Should the tank send notifications, or stay quiet?
+4. Which actions belong in the first version (for example feeding, cleaning, and decorating)?
+
+## Start here: for the next chat / AI session
+
+1. Ask the user to upload a **fresh ZIP of the current `main` branch** before making code changes. They can use GitHub → Code → Download ZIP, or run `git archive -o sorairo-main.zip HEAD` from the repository on `main` in Termux.
+2. Read the complete `docs/DEV_LOG.md` from that ZIP first, especially the newest dated entry, **Next update (planned)**, the PR ledger, and **Known project constraints and outstanding validation**. Treat the fresh ZIP and its log as the source of truth; do not rely on an older ZIP or memory.
+3. Check current open branches and PRs before preparing a patch. Base every patch on the current `main`, not on an old branch snapshot.
+4. Provide patches for the user to apply in Termux with `git apply`. Do not claim that the Android project was compiled or run locally by the assistant. GitHub Actions **Build APK** is the first automated build gate.
+5. After CI passes, the user installs and tests the debug APK on the Lenovo TB351FU / Android 16 tablet. Keep CI results separate from physical-device results.
+6. The next planned feature is the **fish tank** below. Ask the user the listed design questions before writing implementation code; do not silently decide those gameplay rules.
 
 ## 29 November 2026 — PR #89 log and documentation
 
@@ -281,9 +351,9 @@ These are present in the repository's early commit history (28 October); no PR n
 
 ---
 
-## Pull-request ledger (PRs #1–#89)
+## Pull-request ledger (PRs #1–#101)
 
-Status below reflects the GitHub PR inventory retrieved on 29 November 2026. “Closed — not merged” means the PR was closed without being merged; it does not mean every commit on its branch was discarded, because later PRs may have reimplemented or superseded the work.
+Status below reflects the GitHub PR inventory retrieved on 30 November 2026. PRs #90–#101 are included from the latest retrieved inventory and merge records. “Closed — not merged” means the PR was closed without being merged; it does not mean every commit on its branch was discarded, because later PRs may have reimplemented or superseded the work.
 
 | PR | Title / topic | Outcome |
 |---:|---|---|
@@ -376,6 +446,18 @@ Status below reflects the GitHub PR inventory retrieved on 29 November 2026. “
 | #87 | Long song titles shrink to fit | Merged |
 | #88 | Freeform-window mode experiment | Closed — not merged; paused for later investigation |
 | #89 | Dockable bar, four-edge docking, popup and keyboard refinements | Merged (merge commit) |
+| #90 | Tray tap zone, fade dock guide, tray opens inward | Merged |
+| #91 | Monitor: battery row and theme-switch bottom padding | Merged |
+| #92 | Fetch logos: Android and Arch art | Merged |
+| #93 | Active-workspace layout cycling, remove master, Fetch logo fade | Merged |
+| #94 | Remove window layout row from settings | Merged |
+| #95 | Window-swap snapshot dissolve; battery saver and DNS without sudo | Merged |
+| #96 | Music module tap area and side-bar play/pause behavior | Merged |
+| #97 | Side-bar workspaces and wallpaper parallax | Merged (squash) |
+| #98 | Side-bar headphone note full-width tap area | Merged |
+| #99 | Fetch monitor: remove CPU temperature, live uptime | Merged |
+| #100 | Rename installed application ID to com.kabigonis.sorairo | Merged (squash) |
+| #101 | ADB setup guide popup | Merged (squash) |
 
 ## Known project constraints and outstanding validation
 
@@ -383,10 +465,17 @@ Status below reflects the GitHub PR inventory retrieved on 29 November 2026. “
 - Screen recording must use Android's MediaProjection consent flow.
 - Several system controls require optional permissions or platform support; behavior can differ by OEM.
 - Tablet CI builds do not replace physical testing on the Lenovo TB351FU / Android 16.
-- PRs #41, #46, #47, #55, #74, #78, and #81 were open in the retrieved PR inventory on 29 November 2026. Their status may change after this snapshot.
+- PRs #41, #46, #47, #55, #74, #78, and #81 were open in the latest retrieved inventory; re-check their current state before working on them. PRs #90–#101 are merged.
 - The freeform-window experiment in #88 was deliberately paused; it was not merged.
 - The historical notes mention earlier bottom-window/player refinements and popup-dismissal issues. The current status of every historical issue is not established by the retrieved evidence; re-test before treating any as currently present.
-- The latest confirmed automated build is Build APK run #387 for merge commit #89, successful. The generated APK is the `Sorairo-apk-387` artifact.
+- PR Build APK runs #443 (PR #100) and #446 (PR #101) completed successfully. The final main-branch Build APK run after the PR #101 merge is not verified in the available records. Run #387 is an older successful main build and must not be described as the latest.
+
+- Follow-up tablet checks after the 30 November changes:
+  - Test toward-the-bar parallax on both left and right docks.
+  - Test the full-width headphone tap area on a side bar.
+  - Compare live uptime with Settings → About tablet → Status.
+  - Confirm the renamed app installs alongside the old app ID and can be selected as Home.
+  - Run the full ADB setup from scratch with the guide on the renamed app.
 
 ## Daily logging convention (from 29 November 2026)
 
