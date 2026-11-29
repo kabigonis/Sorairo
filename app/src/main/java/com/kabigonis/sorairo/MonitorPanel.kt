@@ -33,7 +33,6 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import java.io.File
 
 // System monitor, fastfetch panel and device information helpers.
 // Moved verbatim from MainActivity.kt as extension functions on MainActivity.
@@ -56,8 +55,8 @@ internal fun MainActivity.buildFetch(ws: Int): View {
     val info = txt(11.5f, termFg()).apply {
         setLineSpacing(0f, 0.92f)
         includeFontPadding = false
-        text = fetchText()
     }
+    setFetchText(info)
     fetchInfos[ws] = info
     r.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
     v.addView(r, LinearLayout.LayoutParams(-1, -2))
@@ -274,7 +273,73 @@ internal fun MainActivity.fetchText(): SpannableStringBuilder {
 }
 
 internal fun MainActivity.refreshFetch(ws: Int) {
-    fetchInfos[ws]?.text = fetchText()
+    fetchInfos[ws]?.let { setFetchText(it) }
+}
+
+// ---- live uptime in the fetch panels ----
+// The fetch text is built once, so the "Up" line used to freeze at the moment it was drawn. Each panel now keeps
+// the text before and after the uptime value, and a once-a-minute tick swaps in a fresh value without rebuilding
+// the rest (no storage or memory reads on each tick). The tick holds no reference to the activity, only weak ones
+// to the text views, and only redraws panels that are on screen.
+
+private class FetchParts(val before: CharSequence, val after: CharSequence, val color: Int)
+
+private val fetchParts = java.util.WeakHashMap<TextView, FetchParts>()
+private val uptimeHandler = android.os.Handler(android.os.Looper.getMainLooper())
+private var uptimeTicking = false
+/** Where fetchInto() put the uptime value in the text it just built, and its colour. */
+private var lastUptimeStart = -1
+private var lastUptimeEnd = -1
+private var lastUptimeColor = 0
+
+/** Time since boot, deep sleep included (the same clock Android's own "Up time" uses). */
+internal fun uptimeText(): String {
+    val mins = SystemClock.elapsedRealtime() / 60000
+    val d = mins / 1440
+    val h = mins / 60 % 24
+    val m = mins % 60
+    return (if (d > 0) "${d}d " else "") + "${h}h ${m}m"
+}
+
+internal fun MainActivity.setFetchText(info: TextView) {
+    lastUptimeStart = -1
+    val sb = fetchText()
+    info.text = sb
+    if (lastUptimeStart in 0..lastUptimeEnd && lastUptimeEnd <= sb.length) {
+        fetchParts[info] = FetchParts(
+            sb.subSequence(0, lastUptimeStart), sb.subSequence(lastUptimeEnd, sb.length), lastUptimeColor
+        )
+        startUptimeTicker()
+    }
+}
+
+private fun startUptimeTicker() {
+    if (uptimeTicking) return
+    uptimeTicking = true
+    uptimeHandler.postDelayed(uptimeTick, 60000L - SystemClock.elapsedRealtime() % 60000L)
+}
+
+private val uptimeTick: Runnable = object : Runnable {
+    override fun run() {
+        // The map only holds weak references: once every fetch panel is gone (the activity was destroyed and
+        // its views collected), there's nothing left to update and the tick stops.
+        if (fetchParts.isEmpty()) {
+            uptimeTicking = false
+            return
+        }
+        val up = uptimeText()
+        for ((tv, parts) in fetchParts.entries.toList()) {
+            if (tv == null || !tv.isShown) continue
+            val sb = SpannableStringBuilder(parts.before)
+            val start = sb.length
+            sb.append(up)
+            sb.setSpan(ForegroundColorSpan(parts.color), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.append(parts.after)
+            tv.text = sb
+        }
+        // Lined up with the uptime's minute boundary, so the minute changes right when it rolls over.
+        uptimeHandler.postDelayed(this, 60000L - SystemClock.elapsedRealtime() % 60000L)
+    }
 }
 
 /**
@@ -328,22 +393,6 @@ internal fun MainActivity.battTemp(): Float? {
     return if (t > 0) t / 10f else null
 }
 
-internal fun MainActivity.cpuTemp(): Float? {
-    var best: Float? = null
-    for (i in 0..19) {
-        try {
-            val f = File("/sys/class/thermal/thermal_zone$i/temp")
-            if (!f.canRead()) continue
-            val v = f.readText().trim().toFloat()
-            val c = if (v > 1000f) v / 1000f else v
-            val b = best
-            if (c in 10f..120f && (b == null || c > b)) best = c
-        } catch (_: Exception) {
-        }
-    }
-    return best
-}
-
 internal fun MainActivity.appendPaletteRow(sb: SpannableStringBuilder, colors: List<Int>) {
     colors.forEach { color ->
         val start = sb.length
@@ -381,9 +430,7 @@ internal fun MainActivity.fetchInto(sb: SpannableStringBuilder) {
     (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
     val gb = 1024.0 * 1024 * 1024
     val dm = resources.displayMetrics
-    val mins = SystemClock.elapsedRealtime() / 60000
     val bt = battTemp()
-    val ct = cpuTemp()
     val sd = sdPath()
 
     sb.add("▣ Hardware ───────────\n", p.cDim)
@@ -391,11 +438,8 @@ internal fun MainActivity.fetchInto(sb: SpannableStringBuilder) {
     kv("SoC", Build.HARDWARE)
     kv("RAM", "%.1f / %.1f GiB".format((mi.totalMem - mi.availMem) / gb, mi.totalMem / gb))
     kv("Screen", "${dm.widthPixels}x${dm.heightPixels}")
-    kv(
-        "Temp",
-        (if (bt != null) "batt %.1f°C".format(bt) else "batt n/a") + "  " +
-            (if (ct != null) "cpu %.0f°C".format(ct) else "cpu n/a")
-    )
+    // Battery only: the CPU thermal zones aren't readable on most devices, so that half always showed n/a.
+    kv("Temp", if (bt != null) "battery %.1f°C".format(bt) else "n/a")
     sb.add("\n▤ Storage ────────────\n", p.cDim)
     kv("Disk", disk(Environment.getDataDirectory().path))
     kv("SD", if (sd != null) disk(sd) else "not inserted")
@@ -411,7 +455,12 @@ internal fun MainActivity.fetchInto(sb: SpannableStringBuilder) {
         p.cAnsi[4], p.cAnsi[5], p.cAnsi[6]
     ))
     sb.append("\n")
-    kv("Up", "${mins / 60}h ${mins % 60}m")
+    sb.add("Up".padEnd(8), p.cBlue)
+    lastUptimeStart = sb.length
+    sb.add(uptimeText(), fg)
+    lastUptimeEnd = sb.length
+    lastUptimeColor = fg
+    sb.append("\n")
     sb.add("\ntype help for commands\n", p.cDim)
 }
 
