@@ -8,6 +8,7 @@ import android.content.Context
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import kotlin.math.abs
 
@@ -25,6 +26,10 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
     private var visible = setOf("terminal", "pinned", "bottom")
     private var lastWidth = 0
     private var lastHeight = 0
+
+    // A swap of window positions fades the moved windows out, places them, then fades them in.
+    private var swapToken = 0
+    private var swapPending = false
 
     init { clipChildren = false }
 
@@ -74,6 +79,14 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
             listOf("terminal", "pinned", "bottom")).distinct()
         val changed = mode != nextMode || ratio != nextRatio || order != nextOrder || visible != newVisible
         if (!changed) return
+        val orderOnly = animate && width > 0 && height > 0 &&
+            mode == nextMode && ratio == nextRatio && visible == newVisible && order != nextOrder
+        if (orderOnly) {
+            animator.cancel()
+            order = nextOrder
+            fadeSwap()
+            return
+        }
         val previouslyVisible = visible
         mode = nextMode
         ratio = nextRatio
@@ -97,9 +110,52 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
             animateTo(targets, hiddenAfter)
         } else {
             animator.cancel()
+            cancelSwapFade()
             hiddenAfter.forEach { children[it]?.visibility = View.GONE }
             applyRects(targets)
         }
+    }
+
+    /** Stops a running swap fade and makes every window fully visible again. */
+    private fun cancelSwapFade() {
+        swapToken++
+        swapPending = false
+        childrenForIds().values.forEach { it.animate().cancel(); it.alpha = 1f }
+    }
+
+    /** Fades the windows that change place out, moves them, then fades them back in. */
+    private fun fadeSwap() {
+        val children = childrenForIds()
+        val targets = calculateRects(width, height)
+        val moved = targets.filter { (id, r) ->
+            children[id]?.let { it.left != r.left || it.top != r.top || it.right != r.right || it.bottom != r.bottom } == true
+        }.keys.mapNotNull { children[it] }
+        val token = ++swapToken
+        children.values.forEach { it.animate().cancel() }
+        if (moved.isEmpty()) {
+            swapPending = false
+            children.values.forEach { it.alpha = 1f }
+            applyRects(targets)
+            return
+        }
+        swapPending = true
+        children.values.forEach { child ->
+            if (child in moved) {
+                child.animate().alpha(0f).setDuration(110L)
+                    .setInterpolator(AccelerateInterpolator()).start()
+            } else {
+                child.alpha = 1f
+            }
+        }
+        postDelayed({
+            if (token != swapToken) return@postDelayed
+            swapPending = false
+            applyRects(calculateRects(width, height))
+            moved.forEach {
+                it.animate().alpha(1f).setDuration(170L)
+                    .setInterpolator(DecelerateInterpolator()).start()
+            }
+        }, 115L)
     }
 
     private fun childrenForIds(): Map<String, View> =
@@ -226,8 +282,9 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
             lastWidth = w
             lastHeight = h
             animator.cancel()
+            cancelSwapFade()
             applyRects(calculateRects(w, h))
-        } else if (!animator.isRunning) {
+        } else if (!animator.isRunning && !swapPending) {
             // A descendant (pins list, player, monitor...) asked for layout. Always
             // re-place every tile, otherwise those windows stay unlaid-out/blank.
             applyRects(calculateRects(w, h))
