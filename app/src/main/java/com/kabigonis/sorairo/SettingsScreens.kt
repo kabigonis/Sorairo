@@ -570,10 +570,6 @@ internal fun MainActivity.fillStyleSettings() {
         }
     }
     row("logo image / gif", "choose ›") { pickLogoFromStyle() }
-    row("window layout", layoutModeFor(curWs)) {
-        cycleWorkspaceLayout(announce = false)
-        fillStyleSettings()
-    }
     row("window ratio", "${(layoutRatioFor(curWs) * 100).toInt()}%") {
         val ratios = listOf(40, 50, 60, 70)
         val current = (layoutRatioFor(curWs) * 100).toInt()
