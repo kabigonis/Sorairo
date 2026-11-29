@@ -149,7 +149,7 @@ class MainActivity : AppCompatActivity() {
     )
     internal val opacities = listOf(40, 60, 85, 100)
     internal val launchModes = listOf("both", "drawer", "terminal")
-    internal val logoNames = listOf("android", "arch", "omarchy", "image", "none")
+    internal val logoNames = listOf("arch", "omarchy", "image", "none")
 
     // The classic fastfetch / neofetch art for each logo (drawn small in monospace, see logoView()).
     internal val androidArt = """
