@@ -119,24 +119,24 @@ internal fun MainActivity.tileView(ws: Int, id: String): View? = when (id) {
 private val moveHintAnimators = java.util.WeakHashMap<MainActivity, ValueAnimator>()
 
 /**
- * Slides the "move: tap another window" bar in and out (its height and a fade) instead of
- * popping. The windows below it resize along with it, like they do for any other layout change.
+ * Slides the "move: tap another window" bar in (its height and a fade) instead of popping; the
+ * windows below it resize along with it. It hides at once on purpose: it hides at the same moment
+ * a swap starts, and shrinking it frame by frame made the swap animation restart every frame and lag.
  */
 internal fun MainActivity.setMoveHintVisible(show: Boolean) {
     moveHintAnimators.remove(this)?.cancel()
     val lp = moveHint.layoutParams as android.widget.LinearLayout.LayoutParams
     val full = dp(22)
-    val from = if (moveHint.visibility == View.VISIBLE) lp.height.coerceIn(0, full) else 0
-    val to = if (show) full else 0
-    if (from == to) {
-        if (!show) {
-            moveHint.visibility = View.GONE
-            lp.height = full
-            moveHint.layoutParams = lp
-            moveHint.alpha = 1f
-        }
+    if (!show) {
+        moveHint.visibility = View.GONE
+        lp.height = full
+        moveHint.layoutParams = lp
+        moveHint.alpha = 1f
         return
     }
+    val from = if (moveHint.visibility == View.VISIBLE) lp.height.coerceIn(0, full) else 0
+    val to = full
+    if (from == to) return
     lp.height = from
     moveHint.alpha = from / full.toFloat()
     moveHint.layoutParams = lp
@@ -151,20 +151,10 @@ internal fun MainActivity.setMoveHintVisible(show: Boolean) {
         moveHint.layoutParams = lp
     }
     anim.addListener(object : AnimatorListenerAdapter() {
-        private var cancelled = false
-        override fun onAnimationCancel(animation: Animator) {
-            cancelled = true
-        }
-
         override fun onAnimationEnd(animation: Animator) {
             if (moveHintAnimators[this@setMoveHintVisible] === anim) {
                 moveHintAnimators.remove(this@setMoveHintVisible)
             }
-            if (cancelled || show) return
-            moveHint.visibility = View.GONE
-            lp.height = full
-            moveHint.layoutParams = lp
-            moveHint.alpha = 1f
         }
     })
     moveHintAnimators[this] = anim
