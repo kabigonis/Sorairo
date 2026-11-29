@@ -144,6 +144,27 @@ internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
     }
 }
 
+/**
+ * Battery row of the monitor summary. Unlike storage, a LOW battery is the bad case, so the colour warns when it runs
+ * down (not when it fills up), and a battery has no "used / total GB": it shows the percentage and the charge state.
+ */
+private fun batteryLine(pct: Int, charging: Boolean, normal: Int): SpannableStringBuilder {
+    val color = when {
+        charging -> normal
+        pct <= 15 -> Color.RED
+        pct <= 30 -> Color.rgb(255, 191, 0)
+        else -> normal
+    }
+    return SpannableStringBuilder().apply {
+        append("Batt".padEnd(5))
+        val start = length
+        append(bar(pct))
+        setSpan(ForegroundColorSpan(color), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        append(" %3d%%".format(pct))
+        append(if (charging) "  charging" else "  on battery")
+    }
+}
+
 internal fun MainActivity.updateMonitorSummary(ws: Int) {
     val view = monitorSummaries[ws] ?: return
     val p = pal
@@ -182,8 +203,8 @@ internal fun MainActivity.updateMonitorSummary(ws: Int) {
     val sdTotal = sdStats?.let { it.blockCountLong * it.blockSizeLong } ?: 0L
     val sdFree = sdStats?.let { it.availableBlocksLong * it.blockSizeLong } ?: 0L
 
-    val battery = (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
-        .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
+    val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+    val battery = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
 
     val text = SpannableStringBuilder()
     text.append(line("RAM", mi.totalMem - mi.availMem, mi.totalMem)).append("\n")
@@ -193,7 +214,7 @@ internal fun MainActivity.updateMonitorSummary(ws: Int) {
     } else {
         text.append(line("SD", sdTotal - sdFree, sdTotal)).append("\n")
     }
-    text.append(line("Batt", battery.toLong(), 100L)).append("\n")
+    text.append(batteryLine(battery, bm.isCharging, p.cGreen)).append("\n")
     text.append(
         "down ${fmtSpeed(sharedNetHistory.lastDown.toLong())}  " +
             "up ${fmtSpeed(sharedNetHistory.lastUp.toLong())}  " +

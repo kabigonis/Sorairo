@@ -1085,6 +1085,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContentView(root)
+        // A rebuild (e.g. switching theme) swaps in a brand-new root, but Android does not dispatch the window insets
+        // to it again. Without them the workspace had no bottom padding, so the bottom windows ran off the screen.
+        // Apply the current insets straight away and ask for a fresh dispatch as well.
+        ViewCompat.getRootWindowInsets(window.decorView)?.let {
+            lastInsets = it
+            applyContentPadding(it)
+        }
+        root.post { ViewCompat.requestApplyInsets(root) }
         updateWsBar()
         updateStatus()
         refreshIsland()
