@@ -8,7 +8,6 @@ import android.content.Context
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import kotlin.math.abs
 
@@ -27,9 +26,8 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
     private var lastWidth = 0
     private var lastHeight = 0
 
-    // A swap of window positions fades this whole layout out, moves the windows, then fades it back in.
-    private var swapToken = 0
-    private var swapPending = false
+    // A swap of window positions slides and resizes the windows into their new spots while they fade.
+    private var swapAnimator: ValueAnimator? = null
 
     init { clipChildren = false }
 
@@ -116,30 +114,63 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
         }
     }
 
-    /** Stops a running swap fade and makes the layout fully visible again. */
+    /** Stops a running swap animation; its end listener puts every window back to normal. */
     private fun cancelSwapFade() {
-        swapToken++
-        swapPending = false
-        animate().cancel()
-        alpha = 1f
+        swapAnimator?.cancel()
+        swapAnimator = null
     }
 
     /**
-     * Fades the whole layout out, places the windows in their new spots while it is invisible,
-     * then fades it back in. It fades this layout itself, so nothing that touches the individual
-     * windows' opacity can cancel it, and it needs no snapshot picture of the windows.
+     * Swap animation. The windows are laid out in their final spots straight away, then each
+     * window that changed place starts out looking like it is still in its old spot and size
+     * (moved and scaled with view transforms) and slides and resizes into the new one while it
+     * dips to partly see-through and comes back. Transforms are cheap, so it stays smooth.
      */
     private fun fadeSwap() {
-        animate().cancel()
-        val token = ++swapToken
-        swapPending = true
-        animate().alpha(0f).setDuration(120L).setInterpolator(AccelerateInterpolator())
-            .withEndAction {
-                if (token != swapToken) return@withEndAction
-                swapPending = false
-                applyRects(calculateRects(width, height))
-                animate().alpha(1f).setDuration(180L).setInterpolator(DecelerateInterpolator()).start()
-            }.start()
+        cancelSwapFade()
+        val children = childrenForIds()
+        val before = children.mapValues { (_, v) -> Rect(v.left, v.top, v.right, v.bottom) }
+        val targets = calculateRects(width, height)
+        applyRects(targets)
+        val moving = targets.mapNotNull { (id, to) ->
+            val from = before[id] ?: return@mapNotNull null
+            val view = children[id] ?: return@mapNotNull null
+            if (from == to || to.width() <= 0 || to.height() <= 0) null else Triple(view, from, to)
+        }
+        if (moving.isEmpty()) return
+        moving.forEach { (view, _, _) ->
+            view.pivotX = 0f
+            view.pivotY = 0f
+        }
+        fun place(f: Float) {
+            val dip = 1f - 0.6f * kotlin.math.sin(Math.PI * f).toFloat()
+            moving.forEach { (view, from, to) ->
+                view.translationX = (from.left - to.left) * (1f - f)
+                view.translationY = (from.top - to.top) * (1f - f)
+                view.scaleX = from.width().toFloat() / to.width() * (1f - f) + f
+                view.scaleY = from.height().toFloat() / to.height() * (1f - f) + f
+                view.alpha = dip
+            }
+        }
+        place(0f)
+        val anim = ValueAnimator.ofFloat(0f, 1f)
+        swapAnimator = anim
+        anim.duration = 340L
+        anim.interpolator = DecelerateInterpolator(1.6f)
+        anim.addUpdateListener { place(it.animatedValue as Float) }
+        anim.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                moving.forEach { (view, _, _) ->
+                    view.translationX = 0f
+                    view.translationY = 0f
+                    view.scaleX = 1f
+                    view.scaleY = 1f
+                    view.alpha = 1f
+                }
+                if (swapAnimator === anim) swapAnimator = null
+            }
+        })
+        anim.start()
     }
 
     private fun childrenForIds(): Map<String, View> =
@@ -268,7 +299,7 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
             animator.cancel()
             cancelSwapFade()
             applyRects(calculateRects(w, h))
-        } else if (!animator.isRunning && !swapPending) {
+        } else if (!animator.isRunning) {
             // A descendant (pins list, player, monitor...) asked for layout. Always
             // re-place every tile, otherwise those windows stay unlaid-out/blank.
             applyRects(calculateRects(w, h))
