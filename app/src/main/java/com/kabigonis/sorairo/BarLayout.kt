@@ -145,6 +145,13 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
             c.gravity = if (v) Gravity.CENTER_HORIZONTAL else (Gravity.TOP or Gravity.START)
             c.setPadding(act.dp(if (v) 4 else 10), act.dp(8), act.dp(if (v) 4 else 10), act.dp(8))
         }
+        (modules[MOD_STATUS] as? TextView)?.let { s ->
+            // Headphone note: on a side bar it spans the full bar thickness, like the music module, so the
+            // name flyout is easy to tap open. On a top/bottom bar it keeps its normal text size.
+            s.gravity = if (v) Gravity.CENTER else (Gravity.TOP or Gravity.START)
+            s.minWidth = if (v) act.dp(BAR_SIDE_DP - 12) else 0
+            s.minHeight = if (v) act.dp(44) else 0
+        }
         act.setOmarchyTrayVertical(v)
         if (refresh) {
             act.updateStatus()
