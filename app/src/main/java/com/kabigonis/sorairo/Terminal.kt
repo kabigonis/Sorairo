@@ -474,6 +474,7 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
                 say("1. enable Wireless debugging, pair it with adb", p.cDim)
                 say("2. run: ${batterySaverGrantCommand()}", p.cFg)
                 say("without it the panel opens Android's Battery Saver settings", p.cDim)
+                showSecureGrantHelp()
             } else showBatteryPanel()
             "vpn" -> launchVpn()
             "sudo" -> handleSudoCommand(ws, arg)
