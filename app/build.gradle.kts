@@ -6,7 +6,7 @@ android {
     namespace = "com.kabigonis.sorairo"
     compileSdk = 34
     defaultConfig {
-        applicationId = "com.example.ipadlauncher"
+        applicationId = "com.kabigonis.sorairo"
         minSdk = 26
         targetSdk = 34
         versionCode = 1
