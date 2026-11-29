@@ -70,9 +70,12 @@ internal fun MainActivity.cycleBarMode() {
 internal fun MainActivity.updateWsBar() {
     wsLabels.forEachIndexed { i, t ->
         if (i == curWs) {
-            t.text = layoutGlyph(layoutModeFor(i))
-            t.setTextColor(pal.cFg)
+            // The active workspace shows its layout shape: square, circle or triangle (pointing up).
+            t.text = ""
+            t.setCompoundDrawables(LayoutShapeDrawable(layoutModeFor(i), pal.cFg, dp(13)), null, null, null)
+            t.compoundDrawablePadding = 0
         } else {
+            t.setCompoundDrawables(null, null, null, null)
             t.text = "${i + 1}"
             t.setTextColor(pal.cDim)
         }

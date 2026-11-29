@@ -90,13 +90,6 @@ internal fun MainActivity.setLayoutMode(ws: Int, value: String) {
     updateWsBar()
 }
 
-/** Shape shown on the active workspace's label: square = dwindle, circle = columns, triangle = rows. */
-internal fun layoutGlyph(mode: String): String = when (mode) {
-    "columns" -> "\u25CF"
-    "rows" -> "\u25B6\uFE0E"
-    else -> "\u25A0"
-}
-
 internal fun MainActivity.setLayoutRatio(ws: Int, value: Int) {
     val edit = prefs.edit()
     if (layoutScopeAll()) edit.putInt("window_layout_ratio_global", value)
