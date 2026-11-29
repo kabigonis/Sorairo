@@ -65,13 +65,14 @@ internal abstract class OmarchyStatusIconView(context: Context) : View(context) 
     }
 }
 
-/** The theme's own yellow, kept readable on its background: used for "getting full / getting low" warnings. */
-internal fun MainActivity.Pal.warnColor(): Int =
-    Contrast.ensure(cAnsi[3], cBg or (0xFF shl 24), 3.0)
-
-/** The theme's own red, kept readable on its background: used for "full / nearly empty" warnings. */
-internal fun MainActivity.Pal.critColor(): Int =
-    Contrast.ensure(cAnsi[1], cBg or (0xFF shl 24), 3.0)
+// Signal colours. They are the same on every theme ON PURPOSE: a theme's own red and green are often near-identical
+// pinks or oranges, which made "storage almost full" and "battery low" blend into the normal bars.
+/** Getting full (storage) or getting low (battery). */
+internal const val SIGNAL_WARN = 0xFFFFBF00.toInt()
+/** Nearly full (storage) or nearly empty (battery). */
+internal const val SIGNAL_CRIT = 0xFFFF0000.toInt()
+/** Charging, or full. */
+internal const val SIGNAL_GOOD = 0xFF3FB950.toInt()
 
 /** Monitor: a thin screen on a short stand. */
 internal class OmarchyDisplayIconView(context: Context) : OmarchyStatusIconView(context) {
@@ -152,8 +153,6 @@ internal class OmarchyBatteryIconView(context: Context) : OmarchyStatusIconView(
     private var level = 0f
     private var charging = false
     private var punch = Color.BLACK
-    private var warn = WARN_AMBER
-    private var crit = LOW_RED
     private val bolt = Path().apply {
         moveTo(13.4f, 7.2f)
         lineTo(9.2f, 13.6f)
@@ -173,21 +172,14 @@ internal class OmarchyBatteryIconView(context: Context) : OmarchyStatusIconView(
         }
     }
 
-    /** The theme's own warning colours (see [warnColor] / [critColor]). */
-    fun setWarnColors(warnColor: Int, critColor: Int) {
-        warn = warnColor
-        crit = critColor
-        invalidate()
-    }
-
     override fun setStyle(color: Int, haloColor: Int, punchColor: Int) {
         if (punchColor != 0) punch = punchColor
         super.setStyle(color, haloColor, punchColor)
     }
 
     override fun drawGlyph(c: Canvas) {
-        val body = RectF(6.6f, 4.8f, 17.4f, 21.6f)
-        c.drawRect(RectF(10f, 2.4f, 14f, 4.8f), fill) // terminal
+        val body = RectF(5.8f, 4.8f, 18.2f, 21.6f)
+        c.drawRect(RectF(9.4f, 2.4f, 14.6f, 4.8f), fill) // terminal
         c.drawRect(body, stroke)
         val inL = body.left + 2.3f
         val inR = body.right - 2.3f
@@ -195,9 +187,14 @@ internal class OmarchyBatteryIconView(context: Context) : OmarchyStatusIconView(
         val inB = body.bottom - 2.3f
         if (level > 0.02f) {
             val saved = fill.color
-            // a running-down battery warns in the theme's yellow, then red (not while charging)
-            if (!haloPass && !charging) {
-                if (level <= 0.15f) fill.color = crit else if (level <= 0.30f) fill.color = warn
+            // charging or full: green. Running down: amber, then red. Otherwise the normal tint.
+            if (!haloPass) {
+                fill.color = when {
+                    charging || level >= 0.99f -> SIGNAL_GOOD
+                    level <= 0.15f -> SIGNAL_CRIT
+                    level <= 0.30f -> SIGNAL_WARN
+                    else -> saved
+                }
             }
             c.drawRect(RectF(inL, inB - (inB - inT) * level, inR, inB), fill)
             fill.color = saved
@@ -216,10 +213,5 @@ internal class OmarchyBatteryIconView(context: Context) : OmarchyStatusIconView(
             fill.color = savedColor
             c.drawPath(bolt, fill)
         }
-    }
-
-    private companion object {
-        const val LOW_RED = 0xFFE5534B.toInt()
-        const val WARN_AMBER = 0xFFFFBF00.toInt()
     }
 }

@@ -746,7 +746,6 @@ internal fun MainActivity.restyleOmarchyActionTray() {
     if (iconBarInitialized) {
         listOf<OmarchyStatusIconView>(barWifi, barAudio, barDisplay, barBattery)
             .forEach { it.setStyle(idle, halo, bg) }
-        barBattery.setWarnColors(pal.warnColor(), pal.critColor())
     }
     val items = actionTrayItems[this] ?: return
     items.values.forEach { item ->

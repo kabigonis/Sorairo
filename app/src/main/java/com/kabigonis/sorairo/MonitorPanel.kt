@@ -147,12 +147,13 @@ internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
 /**
  * Battery row of the monitor summary. Unlike storage, a LOW battery is the bad case, so the colour warns when it runs
  * down (not when it fills up), and a battery has no "used / total GB": it shows the percentage and the charge state.
+ * Charging and full are green, low is amber then red, otherwise the theme colour.
  */
 private fun batteryLine(pct: Int, charging: Boolean, p: MainActivity.Pal): SpannableStringBuilder {
     val color = when {
-        charging -> p.cGreen
-        pct <= 15 -> p.critColor()
-        pct <= 30 -> p.warnColor()
+        charging || pct >= 100 -> SIGNAL_GOOD
+        pct <= 15 -> SIGNAL_CRIT
+        pct <= 30 -> SIGNAL_WARN
         else -> p.cGreen
     }
     return SpannableStringBuilder().apply {
@@ -161,7 +162,7 @@ private fun batteryLine(pct: Int, charging: Boolean, p: MainActivity.Pal): Spann
         append(bar(pct))
         setSpan(ForegroundColorSpan(color), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         append(" %3d%%".format(pct))
-        append(if (charging) "  charging" else "  on battery")
+        append(if (pct >= 100) "  full" else if (charging) "  charging" else "  on battery")
     }
 }
 
@@ -175,8 +176,8 @@ internal fun MainActivity.updateMonitorSummary(ws: Int) {
         val safeTotal = total.coerceAtLeast(1L)
         val pct = ((used.coerceAtLeast(0L) * 100L) / safeTotal).toInt().coerceIn(0, 100)
         val color = when {
-            pct > 90 -> p.critColor()
-            pct > 75 -> p.warnColor()
+            pct > 90 -> SIGNAL_CRIT
+            pct > 75 -> SIGNAL_WARN
             else -> p.cGreen
         }
         val gb = 1024.0 * 1024 * 1024
