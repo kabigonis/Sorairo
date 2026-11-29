@@ -3,8 +3,6 @@ package com.kabigonis.sorairo
 import android.Manifest
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -110,10 +108,6 @@ private fun healthName(code: Int) = when (code) {
     BatteryManager.BATTERY_HEALTH_COLD -> "cold"
     else -> "unknown"
 }
-
-/** The optional one-time adb command that lets the panel switch Battery Saver itself (for power users). */
-internal fun MainActivity.batterySaverGrantCommand(): String =
-    "adb shell pm grant $packageName android.permission.WRITE_SECURE_SETTINGS"
 
 /** Battery Saver can only be switched directly if the user granted WRITE_SECURE_SETTINGS over adb. */
 internal fun MainActivity.canSetBatterySaver(): Boolean =
@@ -259,9 +253,14 @@ internal fun MainActivity.showBatteryPanel() {
         addView(saverBtn.tv, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
         addView(balancedBtn.tv, LinearLayout.LayoutParams(0, -2, 1f))
     })
-    // Normal users never see adb instructions: without the optional grant the buttons simply open Android's settings.
-    val hint = txt(10f, p.cDim, "Tap a profile to open Android's Battery Saver settings")
-        .apply { setPadding(0, dp(8), 0, 0) }
+    // Without the optional grant the profile buttons open Android's settings; this opens the step-by-step adb guide.
+    val hint = txt(11f, p.cAccent, "set up one-tap Power-saver (adb) ›").apply {
+        setPadding(0, dp(10), 0, dp(2))
+        setOnClickListener {
+            dialog?.dismiss()
+            showSecureGrantHelp()
+        }
+    }
     root.addView(hint)
 
     render = { animate ->
@@ -323,51 +322,4 @@ internal fun MainActivity.showBatteryPanel() {
     }
     dialog = showBarDialog(BarKind.BATTERY, root, 440) { handler.removeCallbacks(tick) }
     handler.postDelayed(tick, 2000)
-}
-
-/** Explains the optional adb grant (Settings > Permissions). Normal users can ignore it entirely. */
-internal fun MainActivity.showSecureGrantHelp() {
-    val p = pal
-    val cmd = batterySaverGrantCommand()
-    val root = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(18), dp(16), dp(18), dp(14))
-        background = box(p.cBg or (0xFF shl 24), p.cBlue)
-    }
-    root.addView(txt(15f, p.cBlue, "~/secure-settings"))
-    root.addView(txt(
-        12f, p.cFg,
-        "Optional, for power users. Android doesn't let apps switch Battery Saver or the Private DNS " +
-            "setting by themselves, so this one-time grant lets the battery and network panels do it in one " +
-            "tap. Without it, Power-saver opens Android's Battery Saver settings and the DNS buttons show these steps."
-    ).apply { setPadding(0, dp(8), 0, dp(10)) })
-    root.addView(txt(11f, p.cDim, "Turn on Developer options > Wireless debugging, pair adb, then run once:"))
-    root.addView(txt(11f, p.cFg, cmd).apply {
-        setPadding(dp(10), dp(8), dp(10), dp(8))
-        background = box(p.cSel, p.cDim)
-        setTextIsSelectable(true)
-    }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-    root.addView(txt(10f, p.cDim, "Undo any time: adb shell pm revoke $packageName android.permission.WRITE_SECURE_SETTINGS")
-        .apply { setPadding(0, dp(8), 0, dp(10)) })
-    var dialog: AlertDialog? = null
-    val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-    actions.addView(txt(13f, p.cAccent, "COPY COMMAND").apply {
-        setPadding(0, dp(8), dp(18), dp(8))
-        setOnClickListener {
-            (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                .setPrimaryClip(ClipData.newPlainText("adb command", cmd))
-            Toast.makeText(this@showSecureGrantHelp, "Copied", Toast.LENGTH_SHORT).show()
-        }
-    })
-    actions.addView(txt(13f, p.cDim, "CLOSE").apply {
-        setPadding(0, dp(8), 0, dp(8))
-        setOnClickListener { dialog?.dismiss() }
-    })
-    root.addView(actions)
-    dialog = AlertDialog.Builder(this).create().apply {
-        setView(root)
-        show()
-        window?.setBackgroundDrawableResource(android.R.color.transparent)
-        window?.setLayout(minOf(resources.displayMetrics.widthPixels - dp(40), dp(460)), -2)
-    }
 }

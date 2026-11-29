@@ -340,7 +340,7 @@ internal fun MainActivity.showNetworkPanel() {
         }
         styleDns(currentDnsProvider())
         hint.text = when {
-            !hasSecureSettings() -> "Switching DNS needs the optional adb grant. Tap a provider for steps."
+            !hasSecureSettings() -> "set up one-tap DNS switching (adb) ›"
             st.vpn -> "A VPN is on, so your DNS app handles DNS instead of these buttons."
             else -> ""
         }
@@ -349,6 +349,14 @@ internal fun MainActivity.showNetworkPanel() {
             dnsApp == null -> "DNS app: pick yours ›"
             st.vpn -> "DNS app: ${displayAppLabel(dnsApp)} (running) ›"
             else -> "DNS app: ${displayAppLabel(dnsApp)} ›"
+        }
+        // Without the grant the hint is a button that opens the adb guide; otherwise it's plain info text.
+        val needsGrant = !hasSecureSettings()
+        hint.setTextColor(if (needsGrant) p.cAccent else p.cDim)
+        hint.textSize = (if (needsGrant) 11f else 10f) * uiScale * (uiTextSize / 13f)
+        if (needsGrant) hint.setOnClickListener { showSecureGrantHelp() } else {
+            hint.setOnClickListener(null)
+            hint.isClickable = false
         }
         hint.visibility = if (hint.text.isEmpty()) View.GONE else View.VISIBLE
     }
