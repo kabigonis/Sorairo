@@ -130,7 +130,8 @@ internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
                 canvas.restore()
             }
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)).apply { marginEnd = dp(16) }
+            // Omarchy mark is drawn a bit smaller than the text-art logos so it doesn't crowd the info column.
+            layoutParams = LinearLayout.LayoutParams(dp(sizeDp * 5 / 6), dp(sizeDp * 5 / 6)).apply { marginEnd = dp(16) }
         }
     }
     val art = if (name == "arch") archArt else androidArt
