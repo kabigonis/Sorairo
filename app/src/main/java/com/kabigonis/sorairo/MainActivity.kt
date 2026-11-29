@@ -838,7 +838,7 @@ class MainActivity : AppCompatActivity() {
         for (i in 0..4) {
             val t = txt(15f, p.cDim, "${i + 1}").apply {
                 gravity = Gravity.CENTER
-                minWidth = dp(40)
+                minWidth = dp(34)
                 setPadding(dp(12), dp(7), dp(12), dp(7))
                 setOnClickListener {
                     // Tapping the workspace you're already on cycles its layout, like Omarchy.

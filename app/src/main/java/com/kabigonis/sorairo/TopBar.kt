@@ -72,7 +72,7 @@ internal fun MainActivity.updateWsBar() {
         if (i == curWs) {
             // The active workspace shows its layout shape: square, circle or triangle (pointing up).
             t.text = ""
-            t.setCompoundDrawables(LayoutShapeDrawable(layoutModeFor(i), pal.cFg, dp(13)), null, null, null)
+            t.setCompoundDrawables(LayoutShapeDrawable(layoutModeFor(i), pal.cFg, dp(11)), null, null, null)
             t.compoundDrawablePadding = 0
         } else {
             t.setCompoundDrawables(null, null, null, null)
