@@ -82,6 +82,7 @@ internal fun MainActivity.applyBarDock(refresh: Boolean) {
     val ws = curWs
     pager.orientation = if (vertical) ViewPager2.ORIENTATION_VERTICAL else ViewPager2.ORIENTATION_HORIZONTAL
     pager.post { pager.setCurrentItem(ws, false) }
+    updateWallpaperParallax(ws.toFloat())
     d.content.removeView(d.bar)
     d.content.removeView(d.body)
     d.content.orientation = if (vertical) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
