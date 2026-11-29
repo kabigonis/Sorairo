@@ -147,9 +147,9 @@ internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
         text = art
         typeface = Typeface.MONOSPACE
         // Small enough that the whole 34-38 column art fits next to the info, tight lines so it keeps its shape.
-        textSize = 5.4f
+        textSize = 6.5f
         includeFontPadding = false
-        setLineSpacing(0f, 0.92f)
+        setLineSpacing(0f, 0.95f)
         setHorizontallyScrolling(true)
         setTextColor(if (name == "arch") p.cBlue else p.cGreen)
         layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(16) }
