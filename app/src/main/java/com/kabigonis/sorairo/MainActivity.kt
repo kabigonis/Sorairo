@@ -218,7 +218,7 @@ class MainActivity : AppCompatActivity() {
     internal val wifiPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) showWifiPanel() else
-                Toast.makeText(this, "Location permission is needed to list nearby Wi-Fi networks", Toast.LENGTH_LONG).show()
+                sorairoToast(this, "Location permission is needed to list nearby Wi-Fi networks", Toast.LENGTH_LONG)
         }
 
 
@@ -457,9 +457,9 @@ class MainActivity : AppCompatActivity() {
                 contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
                     it.write(backup.toString(2))
                 } ?: throw IllegalStateException("Unable to open destination")
-                Toast.makeText(this, "Sorairo config exported", Toast.LENGTH_SHORT).show()
+                sorairoToast(this, "Sorairo config exported", Toast.LENGTH_SHORT)
             } catch (_: Exception) {
-                Toast.makeText(this, "couldn't export config", Toast.LENGTH_SHORT).show()
+                sorairoToast(this, "couldn't export config", Toast.LENGTH_SHORT)
             }
         }
     }
@@ -521,9 +521,9 @@ class MainActivity : AppCompatActivity() {
                 fillSettings()
                 setScroll.scrollTo(0, 0)
                 showOverlay()
-                Toast.makeText(this, "Sorairo config imported", Toast.LENGTH_SHORT).show()
+                sorairoToast(this, "Sorairo config imported", Toast.LENGTH_SHORT)
             } catch (_: Exception) {
-                Toast.makeText(this, "invalid or unsupported Sorairo config", Toast.LENGTH_LONG).show()
+                sorairoToast(this, "invalid or unsupported Sorairo config", Toast.LENGTH_LONG)
             }
         }
     }
@@ -537,9 +537,9 @@ class MainActivity : AppCompatActivity() {
                 val added = try { importWallpaper(uri, "device") } catch (_: Exception) { null }
                 handler.post {
                     if (added == null) {
-                        Toast.makeText(this, "couldn't add wallpaper", Toast.LENGTH_LONG).show()
+                        sorairoToast(this, "couldn't add wallpaper", Toast.LENGTH_LONG)
                     } else {
-                        Toast.makeText(this, "${added.mediaType} wallpaper added · tap it to apply", Toast.LENGTH_SHORT).show()
+                        sorairoToast(this, "${added.mediaType} wallpaper added · tap it to apply", Toast.LENGTH_SHORT)
                         if (wallpaperPageOpen && settings.visibility == View.VISIBLE) fillWallpaperSettings()
                     }
                 }
@@ -565,7 +565,7 @@ class MainActivity : AppCompatActivity() {
             // Copy the file into the app so backups include it. If that fails, fall back to the link.
             if (!storeLogo(uri)) {
                 prefs.edit().putString("logo_uri", uri.toString()).apply()
-                Toast.makeText(this, "logo kept as a link: it won't be included in backups", Toast.LENGTH_LONG).show()
+                sorairoToast(this, "logo kept as a link: it won't be included in backups", Toast.LENGTH_LONG)
             }
             prefs.edit().putInt("logo", 3).apply()
             // Rebuild the home UI without reopening the root config page. The
@@ -759,6 +759,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        liveActivity = this
         wallpaperVideoView?.start()
         activityResumed = true
         applyTrayStayAwake()
@@ -805,6 +806,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         wallpaperVideoView?.pause()
         super.onPause()
+        if (liveActivity === this) liveActivity = null
         activityResumed = false
         unregisterActiveSessionsListener()
         handler.removeCallbacks(tick)
@@ -1031,7 +1033,7 @@ class MainActivity : AppCompatActivity() {
                         try {
                             startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra("query", query))
                         } catch (_: Exception) {
-                            Toast.makeText(this@MainActivity, "No app found", Toast.LENGTH_SHORT).show()
+                            sorairoToast(this@MainActivity, "No app found", Toast.LENGTH_SHORT)
                         }
                     }
                 } else {

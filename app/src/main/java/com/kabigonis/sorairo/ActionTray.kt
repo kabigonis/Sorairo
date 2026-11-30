@@ -332,7 +332,7 @@ internal fun MainActivity.applyTrayStayAwake() {
     try {
         Settings.System.putInt(contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, Int.MAX_VALUE)
     } catch (_: Exception) {
-        Toast.makeText(this, "Couldn't apply the system-wide screen timeout.", Toast.LENGTH_LONG).show()
+        sorairoToast(this, "Couldn't apply the system-wide screen timeout.", Toast.LENGTH_LONG)
     }
 }
 
@@ -345,9 +345,9 @@ internal fun MainActivity.setStayAwake(on: Boolean) {
             startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
                 data = android.net.Uri.parse("package:$packageName")
             })
-            Toast.makeText(this, "Allow Modify system settings, then tap Stay Awake again.", Toast.LENGTH_LONG).show()
+            sorairoToast(this, "Allow Modify system settings, then tap Stay Awake again.", Toast.LENGTH_LONG)
         } catch (_: Exception) {
-            Toast.makeText(this, "Allow Sorairo to modify system settings.", Toast.LENGTH_LONG).show()
+            sorairoToast(this, "Allow Sorairo to modify system settings.", Toast.LENGTH_LONG)
         }
         return
     }
@@ -364,7 +364,7 @@ internal fun MainActivity.setStayAwake(on: Boolean) {
         }
         prefs.edit().putBoolean("tray_stay_awake", on).apply()
     } catch (_: Exception) {
-        Toast.makeText(this, "Android couldn't change the system screen timeout.", Toast.LENGTH_LONG).show()
+        sorairoToast(this, "Android couldn't change the system screen timeout.", Toast.LENGTH_LONG)
     }
     applyTrayStayAwake()
     refreshOmarchyActionTray()
@@ -391,7 +391,7 @@ internal fun MainActivity.setDoNotDisturb(on: Boolean) {
     if (!nm.isNotificationPolicyAccessGranted) {
         try { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
         catch (_: Exception) { }
-        Toast.makeText(this, "Allow Sorairo to manage Do Not Disturb, then tap again", Toast.LENGTH_LONG).show()
+        sorairoToast(this, "Allow Sorairo to manage Do Not Disturb, then tap again", Toast.LENGTH_LONG)
         return
     }
     try {
@@ -416,7 +416,7 @@ internal fun MainActivity.setDoNotDisturb(on: Boolean) {
         }
         refreshOmarchyActionTray()
     } catch (_: SecurityException) {
-        Toast.makeText(this, "Do Not Disturb access was not granted", Toast.LENGTH_SHORT).show()
+        sorairoToast(this, "Do Not Disturb access was not granted", Toast.LENGTH_SHORT)
     }
 }
 
@@ -442,11 +442,7 @@ internal fun MainActivity.setNightLight(on: Boolean): Boolean {
     } catch (_: Exception) {
         try { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) } catch (_: Exception) { }
     }
-    Toast.makeText(
-        this,
-        "Switch Night Light in Android settings. Direct switching needs the optional secure-settings grant.",
-        Toast.LENGTH_LONG
-    ).show()
+    sorairoToast(this, "Switch Night Light in Android settings. Direct switching needs the optional secure-settings grant.", Toast.LENGTH_LONG)
     return false
 }
 
@@ -477,13 +473,13 @@ internal fun MainActivity.cancelReminder() {
 
 internal fun MainActivity.scheduleReminder(minutes: Int): Boolean {
     if (minutes !in 1..1440) {
-        Toast.makeText(this, "Enter 1–1440 minutes", Toast.LENGTH_SHORT).show()
+        sorairoToast(this, "Enter 1–1440 minutes", Toast.LENGTH_SHORT)
         return false
     }
     if (Build.VERSION.SDK_INT >= 33 &&
         checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
     ) {
-        Toast.makeText(this, "Allow notifications, then set the reminder again.", Toast.LENGTH_LONG).show()
+        sorairoToast(this, "Allow notifications, then set the reminder again.", Toast.LENGTH_LONG)
         requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 743)
         return false
     }
@@ -492,9 +488,9 @@ internal fun MainActivity.scheduleReminder(minutes: Int): Boolean {
         try {
             startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
                 android.net.Uri.parse("package:$packageName")))
-            Toast.makeText(this, "Allow Sorairo to set exact alarms, then set the reminder again.", Toast.LENGTH_LONG).show()
+            sorairoToast(this, "Allow Sorairo to set exact alarms, then set the reminder again.", Toast.LENGTH_LONG)
         } catch (_: Exception) {
-            Toast.makeText(this, "Enable Alarms & reminders access for Sorairo in Settings.", Toast.LENGTH_LONG).show()
+            sorairoToast(this, "Enable Alarms & reminders access for Sorairo in Settings.", Toast.LENGTH_LONG)
         }
         return false
     }
@@ -508,10 +504,10 @@ internal fun MainActivity.scheduleReminder(minutes: Int): Boolean {
         }
         prefs.edit().putLong(KEY_TRAY_REMINDER_AT, triggerAt).apply()
         refreshOmarchyActionTray()
-        Toast.makeText(this, "Reminder set for $minutes minute(s).", Toast.LENGTH_SHORT).show()
+        sorairoToast(this, "Reminder set for $minutes minute(s).", Toast.LENGTH_SHORT)
         true
     } catch (_: SecurityException) {
-        Toast.makeText(this, "Exact alarm access is required for accurate reminders.", Toast.LENGTH_LONG).show()
+        sorairoToast(this, "Exact alarm access is required for accurate reminders.", Toast.LENGTH_LONG)
         false
     }
 }
@@ -540,11 +536,11 @@ private fun MainActivity.showReminderInput() {
             "SET" to {
                 val minutes = input.text.toString().toIntOrNull()?.takeIf { it in 1..1440 }
                 if (minutes == null) {
-                    Toast.makeText(this@showReminderInput, "Enter 1–1440 minutes", Toast.LENGTH_SHORT).show()
+                    sorairoToast(this@showReminderInput, "Enter 1–1440 minutes", Toast.LENGTH_SHORT)
                 } else if (Build.VERSION.SDK_INT >= 33 &&
                     checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
                 ) {
-                    Toast.makeText(this@showReminderInput, "Allow notifications, then tap SET again.", Toast.LENGTH_LONG).show()
+                    sorairoToast(this@showReminderInput, "Allow notifications, then tap SET again.", Toast.LENGTH_LONG)
                     requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 743)
                 } else {
                     val alarmManager = getSystemService(android.content.Context.ALARM_SERVICE) as AlarmManager
@@ -554,13 +550,9 @@ private fun MainActivity.showReminderInput() {
                                 Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
                                 android.net.Uri.parse("package:$packageName")
                             ))
-                            Toast.makeText(
-                                this@showReminderInput,
-                                "Allow Sorairo to set exact alarms, then return and tap Set again.",
-                                Toast.LENGTH_LONG
-                            ).show()
+                            sorairoToast(this@showReminderInput, "Allow Sorairo to set exact alarms, then return and tap Set again.", Toast.LENGTH_LONG)
                         } catch (_: Exception) {
-                            Toast.makeText(this@showReminderInput, "Enable Alarms & reminders access for Sorairo in Settings.", Toast.LENGTH_LONG).show()
+                            sorairoToast(this@showReminderInput, "Enable Alarms & reminders access for Sorairo in Settings.", Toast.LENGTH_LONG)
                         }
                     } else {
                         val fireIntent = Intent(this@showReminderInput, ReminderReceiver::class.java).apply {
@@ -582,10 +574,10 @@ private fun MainActivity.showReminderInput() {
                             }
                             prefs.edit().putLong(KEY_TRAY_REMINDER_AT, triggerAt).apply()
                             refreshOmarchyActionTray()
-                            Toast.makeText(this@showReminderInput, "Reminder set for $minutes minute(s).", Toast.LENGTH_SHORT).show()
+                            sorairoToast(this@showReminderInput, "Reminder set for $minutes minute(s).", Toast.LENGTH_SHORT)
                             activeDialog?.dismiss()
                         } catch (_: SecurityException) {
-                            Toast.makeText(this@showReminderInput, "Exact alarm access is required for accurate reminders.", Toast.LENGTH_LONG).show()
+                            sorairoToast(this@showReminderInput, "Exact alarm access is required for accurate reminders.", Toast.LENGTH_LONG)
                         }
                     }
                 }
@@ -666,7 +658,7 @@ internal fun MainActivity.startScreenRecording() {
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         screenCaptureRequest.launch(manager.createScreenCaptureIntent())
     } catch (_: Exception) {
-        Toast.makeText(this, "This device can't start a screen recording", Toast.LENGTH_LONG).show()
+        sorairoToast(this, "This device can't start a screen recording", Toast.LENGTH_LONG)
     }
 }
 
@@ -678,7 +670,7 @@ internal fun MainActivity.stopScreenRecording() {
 
 internal fun MainActivity.onScreenCaptureResult(resultCode: Int, data: Intent?) {
     if (resultCode != Activity.RESULT_OK || data == null) {
-        Toast.makeText(this, "Screen recording cancelled", Toast.LENGTH_SHORT).show()
+        sorairoToast(this, "Screen recording cancelled", Toast.LENGTH_SHORT)
         return
     }
     var width: Int
@@ -712,7 +704,7 @@ internal fun MainActivity.onScreenCaptureResult(resultCode: Int, data: Intent?) 
     try {
         startForegroundService(service)
     } catch (_: Exception) {
-        Toast.makeText(this, "Couldn't start the recorder", Toast.LENGTH_LONG).show()
+        sorairoToast(this, "Couldn't start the recorder", Toast.LENGTH_LONG)
     }
 }
 

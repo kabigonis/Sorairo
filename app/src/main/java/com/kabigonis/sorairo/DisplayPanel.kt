@@ -72,7 +72,7 @@ internal fun MainActivity.showDisplayPanel() {
         val row = sectionRow("BRIGHTNESS", brightValue)
         row.setPadding(0, dp(4), 0, dp(4))
         row.setOnClickListener {
-            Toast.makeText(this, "Allow \"modify system settings\" for brightness", Toast.LENGTH_LONG).show()
+            sorairoToast(this, "Allow \"modify system settings\" for brightness", Toast.LENGTH_LONG)
             try {
                 startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
             } catch (_: Exception) {

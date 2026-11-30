@@ -159,7 +159,7 @@ private fun addTree(zip: ZipOutputStream, base: File, prefix: String) {
 }
 
 internal fun MainActivity.exportBackup(uri: Uri) {
-    Toast.makeText(this, "backing up…", Toast.LENGTH_SHORT).show()
+    sorairoToast(this, "backing up…", Toast.LENGTH_SHORT)
     wallpaperExecutor.execute {
         val message = try {
             migrateLogoUri()
@@ -199,7 +199,7 @@ internal fun MainActivity.exportBackup(uri: Uri) {
         } catch (e: Exception) {
             "couldn't back up: ${e.message ?: "unknown error"}"
         }
-        handler.post { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
+        handler.post { sorairoToast(this, message, Toast.LENGTH_LONG) }
     }
 }
 
@@ -214,7 +214,7 @@ internal fun MainActivity.isZipUri(uri: Uri): Boolean = try {
 
 /** Restores a full backup. [onDone] runs on the main thread after a successful restore so the UI can rebuild. */
 internal fun MainActivity.restoreBackupZip(uri: Uri, onDone: () -> Unit) {
-    Toast.makeText(this, "restoring backup…", Toast.LENGTH_SHORT).show()
+    sorairoToast(this, "restoring backup…", Toast.LENGTH_SHORT)
     wallpaperExecutor.execute {
         val error = try { applyBackupZip(uri); null } catch (e: Exception) { e.message ?: "unknown error" }
         handler.post {
@@ -222,9 +222,9 @@ internal fun MainActivity.restoreBackupZip(uri: Uri, onDone: () -> Unit) {
                 wallpaperThumbCache.evictAll()
                 screenWallpaperCache.evictAll()
                 onDone()
-                Toast.makeText(this, "Sorairo backup restored", Toast.LENGTH_LONG).show()
+                sorairoToast(this, "Sorairo backup restored", Toast.LENGTH_LONG)
             } else {
-                Toast.makeText(this, "restore failed, nothing was changed: $error", Toast.LENGTH_LONG).show()
+                sorairoToast(this, "restore failed, nothing was changed: $error", Toast.LENGTH_LONG)
             }
         }
     }

@@ -214,7 +214,7 @@ internal fun MainActivity.buildBottomWindow(ws: Int): LinearLayout {
                 val next = if (powerampShuffleMode == 0) 2 else 0
                 sendPowerampModeCommand(9, POWERAMP_EXTRA_SHUFFLE, next, "shuffle")
             } catch (_: Exception) {
-                Toast.makeText(this@buildBottomWindow, "Poweramp shuffle failed", Toast.LENGTH_SHORT).show()
+                sorairoToast(this@buildBottomWindow, "Poweramp shuffle failed", Toast.LENGTH_SHORT)
             }
         }
         setOnLongClickListener {
@@ -222,9 +222,9 @@ internal fun MainActivity.buildBottomWindow(ws: Int): LinearLayout {
                 if (ctrl?.packageName != POWERAMP_PACKAGE) return@setOnLongClickListener true
                 val next = (powerampShuffleMode + 1) % 5
                 sendPowerampModeCommand(9, POWERAMP_EXTRA_SHUFFLE, next, "shuffle")
-                Toast.makeText(this@buildBottomWindow, "Shuffle: ${powerampShuffleLabel(next)}", Toast.LENGTH_SHORT).show()
+                sorairoToast(this@buildBottomWindow, "Shuffle: ${powerampShuffleLabel(next)}", Toast.LENGTH_SHORT)
             } catch (_: Exception) {
-                Toast.makeText(this@buildBottomWindow, "Poweramp shuffle failed", Toast.LENGTH_SHORT).show()
+                sorairoToast(this@buildBottomWindow, "Poweramp shuffle failed", Toast.LENGTH_SHORT)
             }
             true
         }
@@ -250,7 +250,7 @@ internal fun MainActivity.buildBottomWindow(ws: Int): LinearLayout {
                 }
                 sendPowerampModeCommand(8, POWERAMP_EXTRA_REPEAT, next, "repeat")
             } catch (_: Exception) {
-                Toast.makeText(this@buildBottomWindow, "Poweramp repeat failed", Toast.LENGTH_SHORT).show()
+                sorairoToast(this@buildBottomWindow, "Poweramp repeat failed", Toast.LENGTH_SHORT)
             }
         }
         setOnLongClickListener {
@@ -258,9 +258,9 @@ internal fun MainActivity.buildBottomWindow(ws: Int): LinearLayout {
                 if (ctrl?.packageName != POWERAMP_PACKAGE) return@setOnLongClickListener true
                 val next = (powerampRepeatMode + 1) % 6
                 sendPowerampModeCommand(8, POWERAMP_EXTRA_REPEAT, next, "repeat")
-                Toast.makeText(this@buildBottomWindow, "Repeat: ${powerampRepeatLabel(next)}", Toast.LENGTH_SHORT).show()
+                sorairoToast(this@buildBottomWindow, "Repeat: ${powerampRepeatLabel(next)}", Toast.LENGTH_SHORT)
             } catch (_: Exception) {
-                Toast.makeText(this@buildBottomWindow, "Poweramp repeat failed", Toast.LENGTH_SHORT).show()
+                sorairoToast(this@buildBottomWindow, "Poweramp repeat failed", Toast.LENGTH_SHORT)
             }
             true
         }

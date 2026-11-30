@@ -320,7 +320,7 @@ internal fun MainActivity.applyWallhavenFromCard(item: WallhavenWallpaper, card:
             wallhavenBusy.remove(item.id)
             card.removeView(progress)
             result.onSuccess { entry -> if (apply) applyWallpaper(entry.id, applyToSystem = true) }
-                .onFailure { error -> Toast.makeText(this, error.message ?: "couldn't download wallpaper", Toast.LENGTH_LONG).show() }
+                .onFailure { error -> sorairoToast(this, error.message ?: "couldn't download wallpaper", Toast.LENGTH_LONG) }
         }
     }
 }
