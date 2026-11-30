@@ -64,11 +64,15 @@ internal fun MainActivity.buildFetch(ws: Int): View {
 }
 
 internal fun MainActivity.logoDrawable(): Drawable? {
-    val s = prefs.getString("logo_uri", null) ?: return null
+    migrateLogoUri()
+    val file = logoFile()
+    val s = prefs.getString("logo_uri", null)
+    if (file == null && s == null) return null
     return try {
-        val uri = Uri.parse(s)
         if (Build.VERSION.SDK_INT >= 28) {
-            val d = ImageDecoder.decodeDrawable(ImageDecoder.createSource(contentResolver, uri)) { dec, info, _ ->
+            val source = if (file != null) ImageDecoder.createSource(file)
+                else ImageDecoder.createSource(contentResolver, Uri.parse(s))
+            val d = ImageDecoder.decodeDrawable(source) { dec, info, _ ->
                 val m = maxOf(info.size.width, info.size.height)
                 if (m > 320) dec.setTargetSize(info.size.width * 320 / m, info.size.height * 320 / m)
             }
@@ -79,7 +83,8 @@ internal fun MainActivity.logoDrawable(): Drawable? {
             d
         } else {
             val o = BitmapFactory.Options().apply { inSampleSize = 2 }
-            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
+            if (file != null) BitmapFactory.decodeFile(file.path, o)?.let { BitmapDrawable(resources, it) }
+            else contentResolver.openInputStream(Uri.parse(s))?.use { BitmapFactory.decodeStream(it, null, o) }
                 ?.let { BitmapDrawable(resources, it) }
         }
     } catch (_: Exception) {

@@ -193,14 +193,17 @@ internal fun MainActivity.fillConfigTransfer() {
         row.addView(txt(14f, p.cAccent, detail))
         setBox.addView(row)
     }
-    action("export complete config", "export ›") {
+    action("export full backup (.zip)", "export ›") {
+        exportBackupZip.launch(backupFileName())
+    }
+    action("import backup (.zip or .json)", "import ›") {
+        importConfigFile.launch(arrayOf("application/zip", "application/json", "text/*", "*/*"))
+    }
+    action("export settings only (.json)", "export ›") {
         exportConfigFile.launch("sorairo-config.json")
     }
-    action("import complete config", "import ›") {
-        importConfigFile.launch(arrayOf("application/json", "text/*", "*/*"))
-    }
     setBox.addView(txt(11f, p.cDim,
-        "Includes themes, layout, pinned and hidden apps, VPN app, wallpaper selection, and other saved preferences. Wallpaper files and app installations themselves are not included."
+        "The full backup includes settings, themes, layout, pinned and hidden apps, your wallpaper library (images, GIFs, videos), community themes and your fetch logo image or GIF. Importing it replaces your current setup; if the file is damaged, nothing changes. Old .json files import settings only. App installs, permissions and the ADB grant are not included."
     ).apply { setPadding(0, dp(8), 0, 0) })
 }
 
@@ -562,7 +565,7 @@ internal fun MainActivity.fillStyleSettings() {
     row("fetch logo", logoNames[prefs.getInt("logo", 0).coerceIn(0, logoNames.size - 1)]) {
         val n = (prefs.getInt("logo", 0) + 1) % logoNames.size
         prefs.edit().putInt("logo", n).apply()
-        if (logoNames[n] == "image" && prefs.getString("logo_uri", null) == null) {
+        if (logoNames[n] == "image" && !hasCustomLogo()) {
             pickLogoFromStyle()
         } else {
             refreshFetchLogos()

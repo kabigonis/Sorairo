@@ -464,10 +464,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    internal val exportBackupZip = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) exportBackup(uri)
+    }
+
     internal val importConfigFile = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
+        if (uri != null && isZipUri(uri)) {
+            restoreBackupZip(uri) {
+                apps = visibleApps()
+                adapter.items = apps
+                adapter.notifyDataSetChanged()
+                rebuild(false)
+                fillSettings()
+                setScroll.scrollTo(0, 0)
+                showOverlay()
+            }
+        } else if (uri != null) {
             try {
                 val backup = contentResolver.openInputStream(uri)?.bufferedReader()?.use {
                     JSONObject(it.readText())
@@ -546,7 +562,12 @@ class MainActivity : AppCompatActivity() {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } catch (_: Exception) {
             }
-            prefs.edit().putString("logo_uri", uri.toString()).putInt("logo", 3).apply()
+            // Copy the file into the app so backups include it. If that fails, fall back to the link.
+            if (!storeLogo(uri)) {
+                prefs.edit().putString("logo_uri", uri.toString()).apply()
+                Toast.makeText(this, "logo kept as a link: it won't be included in backups", Toast.LENGTH_LONG).show()
+            }
+            prefs.edit().putInt("logo", 3).apply()
             // Rebuild the home UI without reopening the root config page. The
             // style submenu is restored below after the new UI is in place.
             rebuild(!returnToStyle)
