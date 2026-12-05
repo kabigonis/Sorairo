@@ -512,9 +512,9 @@ internal fun MainActivity.applySystemWallpaper(entry: WallpaperEntry, which: Int
                 )
             }
             startActivity(intent)
-            Toast.makeText(this, "Choose Sorairo to apply this live wallpaper", Toast.LENGTH_LONG).show()
+            sorairoToast(this, "Choose Sorairo to apply this live wallpaper", Toast.LENGTH_LONG)
         } catch (e: Exception) {
-            Toast.makeText(this, e.message ?: "couldn't open live wallpaper picker", Toast.LENGTH_LONG).show()
+            sorairoToast(this, e.message ?: "couldn't open live wallpaper picker", Toast.LENGTH_LONG)
         }
         return
     }
@@ -532,7 +532,7 @@ internal fun MainActivity.applySystemWallpaper(entry: WallpaperEntry, which: Int
         }
         handler.post {
             result.onFailure {
-                Toast.makeText(this, it.message ?: "couldn't apply system wallpaper", Toast.LENGTH_LONG).show()
+                sorairoToast(this, it.message ?: "couldn't apply system wallpaper", Toast.LENGTH_LONG)
             }
         }
     }

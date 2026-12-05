@@ -24,7 +24,7 @@ internal fun MainActivity.openSystem(action: String) {
     try {
         startActivity(Intent(action))
     } catch (_: Exception) {
-        Toast.makeText(this, "Can't open that setting", Toast.LENGTH_SHORT).show()
+        sorairoToast(this, "Can't open that setting", Toast.LENGTH_SHORT)
     }
 }
 
@@ -44,7 +44,7 @@ internal fun MainActivity.setBrightness(v: Float) {
             )
         } else if (!askedWrite) {
             askedWrite = true
-            Toast.makeText(this, "Allow \"modify system settings\" for brightness", Toast.LENGTH_LONG).show()
+            sorairoToast(this, "Allow \"modify system settings\" for brightness", Toast.LENGTH_LONG)
             startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
         }
     } catch (_: Exception) {

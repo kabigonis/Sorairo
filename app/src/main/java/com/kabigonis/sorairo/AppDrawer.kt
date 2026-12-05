@@ -224,7 +224,7 @@ internal fun MainActivity.runDrawerAction(app: App, action: String) {
                 ).putExtra(Intent.EXTRA_RETURN_RESULT, true)
                 startActivity(uninstall)
             } catch (_: Exception) {
-                Toast.makeText(this, "Unable to open uninstall screen", Toast.LENGTH_SHORT).show()
+                sorairoToast(this, "Unable to open uninstall screen", Toast.LENGTH_SHORT)
             }
             endDrawerAppActions()
         }
@@ -232,7 +232,7 @@ internal fun MainActivity.runDrawerAction(app: App, action: String) {
         "Hide" -> { endDrawerAppActions(); toggleHidden(app) }
         "Info" -> {
             try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.pkg}"))) }
-            catch (_: Exception) { Toast.makeText(this, "Unable to open app info", Toast.LENGTH_SHORT).show() }
+            catch (_: Exception) { sorairoToast(this, "Unable to open app info", Toast.LENGTH_SHORT) }
             endDrawerAppActions()
         }
         "Close" -> endDrawerAppActions()

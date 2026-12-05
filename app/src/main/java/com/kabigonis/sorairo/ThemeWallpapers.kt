@@ -501,7 +501,7 @@ internal fun MainActivity.applyThemeWallpaperFromCard(source: ThemeWallpaperSour
             themeWallpaperCardBusy.remove(key)
             card.removeView(progress)
             result.onSuccess { applyWallpaper(it.id, applyToSystem = true) }
-                .onFailure { Toast.makeText(this, it.message ?: "couldn't download wallpaper", Toast.LENGTH_SHORT).show() }
+                .onFailure { sorairoToast(this, it.message ?: "couldn't download wallpaper", Toast.LENGTH_SHORT) }
         }
     }
 }

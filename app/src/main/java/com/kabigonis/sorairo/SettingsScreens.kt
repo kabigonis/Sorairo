@@ -302,7 +302,7 @@ internal fun MainActivity.fillPermissionSettings() {
                 catch (_: Exception) { openSystem(Settings.ACTION_SETTINGS) }
             }
         } else {
-            Toast.makeText(this, "Exact countdown reminders are ready", Toast.LENGTH_SHORT).show()
+            sorairoToast(this, "Exact countdown reminders are ready", Toast.LENGTH_SHORT)
         }
     }
 
@@ -339,7 +339,7 @@ internal fun MainActivity.fillPermissionSettings() {
         if (secureGranted) "granted" else "adb setup ›",
         secureGranted
     ) {
-        if (secureGranted) Toast.makeText(this, "Granted: Power-saver and DNS switch directly", Toast.LENGTH_SHORT).show()
+        if (secureGranted) sorairoToast(this, "Granted: Power-saver and DNS switch directly", Toast.LENGTH_SHORT)
         else showSecureGrantHelp()
     }
 
@@ -365,7 +365,7 @@ internal fun MainActivity.fillPermissionSettings() {
             } catch (_: Exception) {
                 openSystem(Settings.ACTION_SETTINGS)
             }
-            else -> Toast.makeText(this, "Wi-Fi discovery is ready", Toast.LENGTH_SHORT).show()
+            else -> sorairoToast(this, "Wi-Fi discovery is ready", Toast.LENGTH_SHORT)
         }
     }
 

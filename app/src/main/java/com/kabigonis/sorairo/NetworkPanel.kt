@@ -227,9 +227,9 @@ internal fun MainActivity.showNetworkPanel() {
             // read it back so the highlight shows what Android really holds; stay quiet unless it didn't stick
             val now = currentDnsProvider()
             styleDns(now)
-            if (now != i) Toast.makeText(this, "Android didn't keep that DNS setting", Toast.LENGTH_SHORT).show()
+            if (now != i) sorairoToast(this, "Android didn't keep that DNS setting", Toast.LENGTH_SHORT)
         } else {
-            Toast.makeText(this, "Couldn't change DNS", Toast.LENGTH_SHORT).show()
+            sorairoToast(this, "Couldn't change DNS", Toast.LENGTH_SHORT)
         }
     }
     fun chooseDns(i: Int) {

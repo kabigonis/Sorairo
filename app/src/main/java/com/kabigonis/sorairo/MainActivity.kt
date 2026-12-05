@@ -125,6 +125,13 @@ class MainActivity : AppCompatActivity() {
         palsCache = null
     }
 
+    /** Forget everything cached from settings or theme files; used after a restore or import replaced them. */
+    internal fun resetPrefCaches() {
+        palsCache = null
+        uiScaleCache = -1f
+        uiTextCache = -1
+    }
+
     internal fun toPal(t: OmarchyThemes.Palette) =
         Pal(t.name, t.bg, t.fg, t.dim, t.blue, t.green, t.accent, t.sel, t.ansiColors)
 
@@ -218,7 +225,7 @@ class MainActivity : AppCompatActivity() {
     internal val wifiPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) showWifiPanel() else
-                Toast.makeText(this, "Location permission is needed to list nearby Wi-Fi networks", Toast.LENGTH_LONG).show()
+                sorairoToast(this, "Location permission is needed to list nearby Wi-Fi networks", Toast.LENGTH_LONG)
         }
 
 
@@ -441,27 +448,7 @@ class MainActivity : AppCompatActivity() {
     internal val exportConfigFile = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri != null) {
-            try {
-                val values = JSONObject()
-                prefs.all.forEach { (key, value) ->
-                    when (value) {
-                        is Set<*> -> values.put(key, JSONArray(value.filterIsInstance<String>()))
-                        is String, is Int, is Long, is Float, is Boolean -> values.put(key, value)
-                    }
-                }
-                val backup = JSONObject()
-                    .put("format", "sorairo-config")
-                    .put("version", 1)
-                    .put("preferences", values)
-                contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
-                    it.write(backup.toString(2))
-                } ?: throw IllegalStateException("Unable to open destination")
-                Toast.makeText(this, "Sorairo config exported", Toast.LENGTH_SHORT).show()
-            } catch (_: Exception) {
-                Toast.makeText(this, "couldn't export config", Toast.LENGTH_SHORT).show()
-            }
-        }
+        if (uri != null) exportSettingsJson(uri)
     }
 
     internal val exportBackupZip = registerForActivityResult(
@@ -473,59 +460,17 @@ class MainActivity : AppCompatActivity() {
     internal val importConfigFile = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null && isZipUri(uri)) {
-            restoreBackupZip(uri) {
-                apps = visibleApps()
-                adapter.items = apps
-                adapter.notifyDataSetChanged()
-                rebuild(false)
-                fillSettings()
-                setScroll.scrollTo(0, 0)
-                showOverlay()
-            }
-        } else if (uri != null) {
-            try {
-                val backup = contentResolver.openInputStream(uri)?.bufferedReader()?.use {
-                    JSONObject(it.readText())
-                } ?: throw IllegalArgumentException("Empty file")
-                require(backup.optString("format") == "sorairo-config") { "Not a Sorairo config" }
-                require(backup.optInt("version", -1) == 1) { "Unsupported config version" }
-                val values = backup.getJSONObject("preferences")
-                val editor = prefs.edit().clear()
-                val keys = values.keys()
-                while (keys.hasNext()) {
-                    val key = keys.next()
-                    when (val value = values.get(key)) {
-                        is JSONObject -> Unit
-                        is JSONArray -> {
-                            val set = LinkedHashSet<String>()
-                            for (i in 0 until value.length()) {
-                                val item = value.optString(i, "")
-                                if (item.isNotEmpty()) set.add(item)
-                            }
-                            editor.putStringSet(key, set)
-                        }
-                        is String -> editor.putString(key, value)
-                        is Boolean -> editor.putBoolean(key, value)
-                        is Int -> editor.putInt(key, value)
-                        is Long -> editor.putLong(key, value)
-                        is Double -> editor.putFloat(key, value.toFloat())
-                        else -> Unit
-                    }
-                }
-                editor.apply()
-                apps = visibleApps()
-                adapter.items = apps
-                adapter.notifyDataSetChanged()
-                rebuild(false)
-                fillSettings()
-                setScroll.scrollTo(0, 0)
-                showOverlay()
-                Toast.makeText(this, "Sorairo config imported", Toast.LENGTH_SHORT).show()
-            } catch (_: Exception) {
-                Toast.makeText(this, "invalid or unsupported Sorairo config", Toast.LENGTH_LONG).show()
-            }
+        val refresh = {
+            apps = visibleApps()
+            adapter.items = apps
+            adapter.notifyDataSetChanged()
+            rebuild(false)
+            fillSettings()
+            setScroll.scrollTo(0, 0)
+            showOverlay()
         }
+        if (uri != null && isZipUri(uri)) confirmAndRestore(uri, refresh)
+        else if (uri != null) importSettingsJson(uri, refresh)
     }
 
     internal val pickWall = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -537,9 +482,9 @@ class MainActivity : AppCompatActivity() {
                 val added = try { importWallpaper(uri, "device") } catch (_: Exception) { null }
                 handler.post {
                     if (added == null) {
-                        Toast.makeText(this, "couldn't add wallpaper", Toast.LENGTH_LONG).show()
+                        sorairoToast(this, "couldn't add wallpaper", Toast.LENGTH_LONG)
                     } else {
-                        Toast.makeText(this, "${added.mediaType} wallpaper added · tap it to apply", Toast.LENGTH_SHORT).show()
+                        sorairoToast(this, "${added.mediaType} wallpaper added · tap it to apply", Toast.LENGTH_SHORT)
                         if (wallpaperPageOpen && settings.visibility == View.VISIBLE) fillWallpaperSettings()
                     }
                 }
@@ -565,7 +510,7 @@ class MainActivity : AppCompatActivity() {
             // Copy the file into the app so backups include it. If that fails, fall back to the link.
             if (!storeLogo(uri)) {
                 prefs.edit().putString("logo_uri", uri.toString()).apply()
-                Toast.makeText(this, "logo kept as a link: it won't be included in backups", Toast.LENGTH_LONG).show()
+                sorairoToast(this, "logo kept as a link: it won't be included in backups", Toast.LENGTH_LONG)
             }
             prefs.edit().putInt("logo", 3).apply()
             // Rebuild the home UI without reopening the root config page. The
@@ -741,6 +686,7 @@ class MainActivity : AppCompatActivity() {
         }
         hideStatusBar()
 
+        recoverBackupState()
         allApps = loadApps()
         apps = visibleApps()
         initHistory()
@@ -761,6 +707,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         wallpaperVideoView?.start()
         activityResumed = true
+        liveActivity = this
         applyTrayStayAwake()
         refreshOmarchyActionTray()
         refreshInstalledApps()
@@ -806,6 +753,7 @@ class MainActivity : AppCompatActivity() {
         wallpaperVideoView?.pause()
         super.onPause()
         activityResumed = false
+        if (liveActivity === this) liveActivity = null
         unregisterActiveSessionsListener()
         handler.removeCallbacks(tick)
         handler.removeCallbacks(monitorTick)
@@ -1031,7 +979,7 @@ class MainActivity : AppCompatActivity() {
                         try {
                             startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra("query", query))
                         } catch (_: Exception) {
-                            Toast.makeText(this@MainActivity, "No app found", Toast.LENGTH_SHORT).show()
+                            sorairoToast(this@MainActivity, "No app found", Toast.LENGTH_SHORT)
                         }
                     }
                 } else {
