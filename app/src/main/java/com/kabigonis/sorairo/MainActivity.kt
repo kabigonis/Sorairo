@@ -1047,6 +1047,8 @@ class MainActivity : AppCompatActivity() {
         fun terminalOwnsIme(): Boolean =
             (terminalPrompts.getOrNull(curWs)?.hasFocus() == true || promptWantsIme) &&
                 !drawerOwnsIme &&
+                // A floating popup (world clock search, notes...) owns the keyboard: it moves itself, the workspace stays put.
+                activePopup?.isShowing != true &&
                 drawer.visibility != View.VISIBLE &&
                 settings.visibility != View.VISIBLE
 
