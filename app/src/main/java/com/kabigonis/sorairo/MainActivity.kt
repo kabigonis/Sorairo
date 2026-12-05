@@ -1086,6 +1086,16 @@ class MainActivity : AppCompatActivity() {
                     if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) {
                         imeAnimating = false
                         lastInsets?.let { applyContentPadding(it) }
+                        // TEMP DIAGNOSTIC 3: remove once the side-dock keyboard resize is fixed
+                        content.post {
+                            android.widget.Toast.makeText(
+                                this@MainActivity,
+                                "FIXBUILD dock=${dockName(barDock())} ime=${lastInsets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom} " +
+                                    "owns=${terminalOwnsIme()} want=$promptWantsIme pad=${content.paddingBottom} " +
+                                    "contentH=${content.height} bodyH=${pager.height} root=${root.height}",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
                         // Keyboard fully gone: the drawer no longer owns it.
                         if (lastInsets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom == 0) {
                             drawerOwnsIme = false
