@@ -73,7 +73,7 @@ internal fun MainActivity.anchorDialogToTop(
     val rootRight = rl[0] + root.width
     val rootBottom = rl[1] + root.height
     val margin = dp(8)
-    var imeH = 0
+    var imeH = imeBottomNow
     var slideX = 0f
     var slideY = -dp(10).toFloat()
     var refit: ((Int, Int) -> Unit)? = null
@@ -235,7 +235,8 @@ internal fun MainActivity.anchorDialogToTop(
         }
         // Keyboard height changes of a few px are measurement noise, not a real change: ignore them (a 1px flicker
         // here re-fitted the popup twice a second and made it shiver). Opening and closing always pass through.
-        val setIme: (Int) -> Unit = { h ->
+        val setIme: (Int) -> Unit = { reading ->
+            val h = maxOf(reading, imeBottomNow)
             if ((h == 0) != (imeH == 0) || abs(h - imeH) >= dp(8)) {
                 imeH = h
                 applyFit()

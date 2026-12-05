@@ -590,6 +590,11 @@ class MainActivity : AppCompatActivity() {
     // True while the app drawer (not the terminal prompt) owns the soft keyboard.
     // Keeps the workspace windows from moving when the drawer's keyboard opens/closes.
     internal var drawerOwnsIme = false
+    // Set when the terminal prompt asks for the keyboard. With the bar on a side the prompt can lose view focus
+    // right after the keyboard starts, so the workspace must not rely on hasFocus() alone to follow the keyboard.
+    internal var promptWantsIme = false
+    internal var promptRefocusBudget = 0
+    internal var imeBottomNow = 0
 
     internal var activeSessionsListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
 
@@ -1040,7 +1045,7 @@ class MainActivity : AppCompatActivity() {
         // Keyboard handling: the workspace only follows the keyboard when the
         // terminal prompt owns it (not the app drawer / settings / quick panel).
         fun terminalOwnsIme(): Boolean =
-            terminalPrompts.getOrNull(curWs)?.hasFocus() == true &&
+            (terminalPrompts.getOrNull(curWs)?.hasFocus() == true || promptWantsIme) &&
                 !drawerOwnsIme &&
                 drawer.visibility != View.VISIBLE &&
                 settings.visibility != View.VISIBLE
@@ -1048,6 +1053,7 @@ class MainActivity : AppCompatActivity() {
         fun applyContentPadding(insets: WindowInsetsCompat) {
             val stable = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            imeBottomNow = ime.bottom
             // No horizontal padding: the pager must reach the screen edges so workspaces slide in and out
             // without a wallpaper gap. The bar and each page add their own 12dp.
             content.setPadding(
@@ -1113,6 +1119,17 @@ class MainActivity : AppCompatActivity() {
             applyContentPadding(it)
         }
         root.post { ViewCompat.requestApplyInsets(root) }
+        // If the prompt loses focus while it still wants the keyboard, give the focus back so typing keeps working.
+        root.viewTreeObserver.addOnGlobalFocusChangeListener { oldF, newF ->
+            // Focus moved to some other view (a popup field, the drawer search): the prompt no longer owns the keyboard.
+            if (newF != null && terminalPrompts.none { it === newF }) promptWantsIme = false
+            if (promptWantsIme && newF == null && oldF is EditText &&
+                terminalPrompts.any { it === oldF } && promptRefocusBudget > 0
+            ) {
+                promptRefocusBudget--
+                root.post { if (promptWantsIme) terminalPrompts.getOrNull(curWs)?.requestFocus() }
+            }
+        }
         updateWsBar()
         updateStatus()
         refreshIsland()
