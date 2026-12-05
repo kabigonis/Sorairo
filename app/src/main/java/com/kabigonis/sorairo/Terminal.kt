@@ -79,6 +79,13 @@ internal fun MainActivity.buildPage(ws: Int): View {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_GO
             setPadding(0, dp(8), 0, dp(8))
+            // Tapping the field itself focuses it and opens the keyboard without going through focusInput().
+            setOnFocusChangeListener { _, has ->
+                if (has) {
+                    promptWantsIme = true
+                    promptRefocusBudget = 3
+                }
+            }
             setOnEditorActionListener { v, _, _ ->
                 val cmd = v.text.toString().trim()
                 v.text = ""
@@ -94,6 +101,8 @@ internal fun MainActivity.buildPage(ws: Int): View {
     fun focusInput() {
         if (field != null) {
             drawerOwnsIme = false
+            promptWantsIme = true
+            promptRefocusBudget = 3
             field.requestFocus()
             (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
                 .showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
