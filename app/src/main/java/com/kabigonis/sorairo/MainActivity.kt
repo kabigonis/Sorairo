@@ -1125,6 +1125,15 @@ class MainActivity : AppCompatActivity() {
             applyContentPadding(it)
         }
         root.post { ViewCompat.requestApplyInsets(root) }
+        // TEMP DIAGNOSTIC 2 (remove with the other one): who gets / loses focus
+        root.viewTreeObserver.addOnGlobalFocusChangeListener { oldF, newF ->
+            fun d(v: View?): String = when (v) {
+                null -> "none"
+                is EditText -> "EditText(${v.hint}) attached=${v.isAttachedToWindow} mapped=${terminalPrompts.any { it === v }}"
+                else -> v.javaClass.simpleName
+            }
+            android.widget.Toast.makeText(this, "focus: ${d(oldF)} -> ${d(newF)}", android.widget.Toast.LENGTH_SHORT).show()
+        }
         updateWsBar()
         updateStatus()
         refreshIsland()
