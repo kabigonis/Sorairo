@@ -1056,10 +1056,16 @@ class MainActivity : AppCompatActivity() {
             imeBottomNow = ime.bottom
             // No horizontal padding: the pager must reach the screen edges so workspaces slide in and out
             // without a wallpaper gap. The bar and each page add their own 12dp.
-            content.setPadding(
-                0, 0, 0,
-                maxOf(stable.bottom, if (terminalOwnsIme()) ime.bottom else 0) + dp(12)
-            )
+            val imeBottom = if (terminalOwnsIme()) ime.bottom else 0
+            if (barIsVertical()) {
+                // A side bar keeps its full height (the keyboard simply covers its lower end); only the windows
+                // rise above the keyboard.
+                content.setPadding(0, 0, 0, stable.bottom + dp(12))
+                setBarBodyBottomInset((imeBottom - stable.bottom).coerceAtLeast(0))
+            } else {
+                setBarBodyBottomInset(0)
+                content.setPadding(0, 0, 0, maxOf(stable.bottom, imeBottom) + dp(12))
+            }
         }
 
         var imeAnimating = false
