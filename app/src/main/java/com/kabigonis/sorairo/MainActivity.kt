@@ -1082,6 +1082,18 @@ class MainActivity : AppCompatActivity() {
                     if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) {
                         imeAnimating = false
                         lastInsets?.let { applyContentPadding(it) }
+                        // TEMP DIAGNOSTIC (remove after the side-dock keyboard bug is found)
+                        run {
+                            val li = lastInsets
+                            val imeB = li?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: -1
+                            android.widget.Toast.makeText(
+                                this@MainActivity,
+                                "dock=${dockName(barDock())} ws=$curWs ime=$imeB owns=${terminalOwnsIme()} " +
+                                    "focus=${terminalPrompts.getOrNull(curWs)?.hasFocus()} drawerIme=$drawerOwnsIme " +
+                                    "drawer=${drawer.visibility} settings=${settings.visibility} pad=${content.paddingBottom}",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
                         // Keyboard fully gone: the drawer no longer owns it.
                         if (lastInsets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom == 0) {
                             drawerOwnsIme = false
