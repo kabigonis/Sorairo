@@ -736,6 +736,20 @@ internal fun MainActivity.showWorldClockPanel() {
         setStatus(status)
     }
 
+    // On the globe screen the search opens and closes with no resize/fade animation at all.
+    fun withoutAnimation(change: () -> Unit) {
+        val saved = addArea.layoutTransition
+        addArea.layoutTransition = null
+        resizeAnim?.cancel()
+        root.layoutParams?.let {
+            it.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            root.layoutParams = it
+        }
+        setPopupHeightHint(dialog, 0)
+        change()
+        addArea.post { addArea.layoutTransition = saved }
+    }
+
     fun closeSearch() {
         searchSeq++
         pendingSearch?.let { handler.removeCallbacks(it) }
@@ -746,13 +760,14 @@ internal fun MainActivity.showWorldClockPanel() {
         suppressQuery = false
         results = emptyList()
         cityAdapter.notifyDataSetChanged()
-        smoothResize {
+        val restore = {
             resultsList.visibility = View.GONE
             setStatus(null)
             searchRow.visibility = View.GONE
             addBtn.visibility = View.VISIBLE
             if (globeMode) globeBox.visibility = View.VISIBLE else scroll.visibility = View.VISIBLE
         }
+        if (globeMode) withoutAnimation(restore) else smoothResize(restore)
     }
 
     fun addCity(c: WorldCity) {
@@ -950,12 +965,13 @@ internal fun MainActivity.showWorldClockPanel() {
         hidePick()
         for (r in rows) finishNote(r)
         hideAllActions()
-        smoothResize {
+        val openSearch = {
             addBtn.visibility = View.GONE
             searchRow.visibility = View.VISIBLE
             if (globeMode) globeBox.visibility = View.GONE else scroll.visibility = View.GONE
             onQueryChanged()
         }
+        if (globeMode) withoutAnimation(openSearch) else smoothResize(openSearch)
         input.requestFocus()
         setPopupKeyboardHint(dialog, true)
         input.postDelayed({ imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT) }, 160L)
@@ -970,7 +986,7 @@ internal fun MainActivity.showWorldClockPanel() {
             }
         }
     }
-    dialog = showBarDialog(BarKind.WORLD_CLOCK, root, 440, (screenH * 0.88f).toInt()) {
+    dialog = showBarDialog(BarKind.WORLD_CLOCK, root, 440, true) {
         handler.removeCallbacks(tick)
         pendingSearch?.let { handler.removeCallbacks(it) }
         pickHide?.let { handler.removeCallbacks(it) }

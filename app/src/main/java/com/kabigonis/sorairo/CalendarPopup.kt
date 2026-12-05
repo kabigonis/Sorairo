@@ -49,7 +49,7 @@ internal fun MainActivity.anchorDialogToTop(
     sideMarginPx: Int = 0,
     panelWidth: Int = 0,
     anchor: View? = null,
-    reserveHeightPx: Int = 0
+    pinBottomOnSides: Boolean = false
 ) {
     if (dialog == null) return
     val w = dialog.window ?: return
@@ -130,6 +130,35 @@ internal fun MainActivity.anchorDialogToTop(
             place(decor0.measuredWidth, decor0.measuredHeight)
             refit = place
             slideY = dp(10).toFloat()
+        } else if (pinBottomOnSides) {
+            // Left/right bar: sits at the bottom corner of the workspace next to the bar (like the bottom of the terminal
+            // window), so a popup that grows (search list) simply grows upward and the keyboard only lifts it.
+            w.setGravity(Gravity.BOTTOM or Gravity.START)
+            val displayH = if (Build.VERSION.SDK_INT >= 30) {
+                windowManager.maximumWindowMetrics.bounds.height()
+            } else {
+                resources.displayMetrics.heightPixels
+            }
+            val stableBottom = ViewCompat.getRootWindowInsets(root)
+                ?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())?.bottom ?: 0
+            val baseBottom = (displayH - rootBottom) + stableBottom + dp(12)
+            val place = { pw: Int, _: Int ->
+                val x = if (dock == DOCK_LEFT) {
+                    (rect?.right ?: dp(BAR_SIDE_DP)) + gap
+                } else {
+                    (rect?.left ?: (rootRight - dp(BAR_SIDE_DP))) - pw - gap
+                }
+                lp.x = x.coerceIn(margin, maxOf(margin, rootRight - pw - margin))
+                lp.y = maxOf(baseBottom, imeH + margin)
+            }
+            val decor0 = w.decorView
+            val wSpec = if (lp.width > 0) View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY)
+            else View.MeasureSpec.makeMeasureSpec(maxOf(0, root.width - 2 * margin), View.MeasureSpec.AT_MOST)
+            decor0.measure(wSpec, View.MeasureSpec.makeMeasureSpec(maxOf(0, root.height - 2 * margin), View.MeasureSpec.AT_MOST))
+            place(decor0.measuredWidth, decor0.measuredHeight)
+            refit = place
+            slideX = if (dock == DOCK_LEFT) -dp(10).toFloat() else dp(10).toFloat()
+            slideY = 0f
         } else {
             w.setGravity(Gravity.TOP or Gravity.START)
             val place = { pw: Int, ph: Int ->
@@ -138,13 +167,10 @@ internal fun MainActivity.anchorDialogToTop(
                 } else {
                     (rect?.left ?: (rootRight - dp(BAR_SIDE_DP))) - pw - gap
                 }
-                // level with the icon that opened it, but lifted so the popup's tallest state (e.g. the World Clock with
-                // its search list open) already fits. It then opens where it will stay instead of jumping up later,
-                // and only the keyboard moves it.
+                // level with the icon that opened it; moved up if it would run off the screen
                 val y = if (haveA) al[1] - dp(6) else (rect?.top ?: margin)
-                val tall = maxOf(ph, reserveHeightPx)
                 lp.x = x.coerceIn(margin, maxOf(margin, rootRight - pw - margin))
-                lp.y = y.coerceIn(rootTop + margin, maxOf(rootTop + margin, rootBottom - imeH - tall - margin))
+                lp.y = y.coerceIn(rootTop + margin, maxOf(rootTop + margin, rootBottom - imeH - ph - margin))
             }
             val decor0 = w.decorView
             val wSpec = if (lp.width > 0) View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY)

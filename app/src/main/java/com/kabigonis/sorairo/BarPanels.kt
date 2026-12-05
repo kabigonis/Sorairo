@@ -237,7 +237,7 @@ internal fun MainActivity.showBarDialog(
     kind: BarKind,
     root: View,
     maxWidthDp: Int,
-    reserveHeightPx: Int = 0,
+    pinBottomOnSides: Boolean = false,
     onDismiss: () -> Unit = {}
 ): AlertDialog {
     dismissActivePopup()
@@ -262,7 +262,7 @@ internal fun MainActivity.showBarDialog(
     dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
     dialog.window?.setLayout(w, WindowManager.LayoutParams.WRAP_CONTENT)
     btn?.setActive(true)
-    anchorDialogToTop(dialog, 0, 0, w, btn, reserveHeightPx)
+    anchorDialogToTop(dialog, 0, 0, w, btn, pinBottomOnSides)
     installOutsideTapRouter(dialog, kind)
     return dialog
 }
