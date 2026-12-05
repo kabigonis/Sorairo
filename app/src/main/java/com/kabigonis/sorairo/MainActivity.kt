@@ -590,6 +590,10 @@ class MainActivity : AppCompatActivity() {
     // True while the app drawer (not the terminal prompt) owns the soft keyboard.
     // Keeps the workspace windows from moving when the drawer's keyboard opens/closes.
     internal var drawerOwnsIme = false
+    // Set when the terminal prompt asks for the keyboard. With the bar on a side the prompt can lose view focus
+    // right after the keyboard starts, so the workspace must not rely on hasFocus() alone to follow the keyboard.
+    internal var promptWantsIme = false
+    internal var promptRefocusBudget = 0
 
     internal var activeSessionsListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
 
@@ -1040,7 +1044,7 @@ class MainActivity : AppCompatActivity() {
         // Keyboard handling: the workspace only follows the keyboard when the
         // terminal prompt owns it (not the app drawer / settings / quick panel).
         fun terminalOwnsIme(): Boolean =
-            terminalPrompts.getOrNull(curWs)?.hasFocus() == true &&
+            (terminalPrompts.getOrNull(curWs)?.hasFocus() == true || promptWantsIme) &&
                 !drawerOwnsIme &&
                 drawer.visibility != View.VISIBLE &&
                 settings.visibility != View.VISIBLE
@@ -1082,9 +1086,20 @@ class MainActivity : AppCompatActivity() {
                     if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) {
                         imeAnimating = false
                         lastInsets?.let { applyContentPadding(it) }
+                        // TEMP DIAGNOSTIC 3: remove once the side-dock keyboard resize is fixed
+                        content.post {
+                            android.widget.Toast.makeText(
+                                this@MainActivity,
+                                "FIXBUILD dock=${dockName(barDock())} ime=${lastInsets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom} " +
+                                    "owns=${terminalOwnsIme()} want=$promptWantsIme pad=${content.paddingBottom} " +
+                                    "contentH=${content.height} bodyH=${pager.height} root=${root.height}",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
                         // Keyboard fully gone: the drawer no longer owns it.
                         if (lastInsets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom == 0) {
                             drawerOwnsIme = false
+                            promptWantsIme = false
                         }
                     }
                 }
@@ -1113,6 +1128,15 @@ class MainActivity : AppCompatActivity() {
             applyContentPadding(it)
         }
         root.post { ViewCompat.requestApplyInsets(root) }
+        // If the prompt loses focus while it still wants the keyboard, give the focus back so typing keeps working.
+        root.viewTreeObserver.addOnGlobalFocusChangeListener { oldF, newF ->
+            if (promptWantsIme && newF == null && oldF is EditText &&
+                terminalPrompts.any { it === oldF } && promptRefocusBudget > 0
+            ) {
+                promptRefocusBudget--
+                root.post { if (promptWantsIme) terminalPrompts.getOrNull(curWs)?.requestFocus() }
+            }
+        }
         updateWsBar()
         updateStatus()
         refreshIsland()
