@@ -2,35 +2,26 @@ package com.kabigonis.sorairo
 
 import android.content.SharedPreferences
 import android.net.Uri
+import android.view.Gravity
+import android.widget.LinearLayout
 import android.widget.Toast
-import org.json.JSONArray
+import androidx.appcompat.app.AlertDialog
 import org.json.JSONObject
-import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.zip.Deflater
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
 // Full backup: one .zip with settings, wallpaper library, community themes and the fetch logo/GIF.
-// Restore unpacks to a staging folder, validates, then swaps everything in at once. Any failure rolls back.
+// The format, validation and the all-or-nothing restore live in BackupCore.kt (plain Kotlin, unit tested).
+// This file is the Android side: settings storage, the confirm dialog, and refreshing the UI afterwards.
 
-private const val BACKUP_FORMAT = "sorairo-backup"
-private const val BACKUP_VERSION = 1
-private const val MAX_BACKUP_BYTES = 3L * 1024 * 1024 * 1024
-private const val MAX_BACKUP_ENTRIES = 20000
 private const val MAX_LOGO_BYTES = 25L * 1024 * 1024
 
-// Folders under filesDir that belong to the backup.
-private val BACKUP_DIRS = listOf("wallpapers", "community-themes", "fetch-logo")
-
-// Never exported: the old content link (the logo is stored as a file) and a transient picker flag.
-private val SKIP_PREFS = setOf("logo_uri", "pending_logo_return_style")
+// Only one backup or restore at a time.
+private val backupBusy = AtomicBoolean(false)
 
 // ---------------------------------------------------------------- fetch logo (copied into the app)
 
@@ -88,59 +79,36 @@ internal fun MainActivity.migrateLogoUri() {
     storeLogo(Uri.parse(s))
 }
 
-// ---------------------------------------------------------------- preferences <-> typed JSON
+// ---------------------------------------------------------------- settings storage
 
-private class PrefItem(val key: String, val type: String, val value: Any)
+/** SharedPreferences as a [PrefsStore]: replaceAll clears and writes in one commit, so it is all or nothing. */
+internal class AndroidPrefsStore(private val prefs: SharedPreferences) : PrefsStore {
+    override fun snapshot(): Map<String, *> = prefs.all
 
-private fun encodePrefs(all: Map<String, *>, skip: Set<String>): JSONObject {
-    val out = JSONObject()
-    for ((key, value) in all) {
-        if (key in skip) continue
-        val e = when (value) {
-            is String -> JSONObject().put("t", "s").put("v", value)
-            is Int -> JSONObject().put("t", "i").put("v", value)
-            is Long -> JSONObject().put("t", "l").put("v", value)
-            is Float -> if (value.isFinite()) JSONObject().put("t", "f").put("v", value.toDouble()) else null
-            is Boolean -> JSONObject().put("t", "b").put("v", value)
-            is Set<*> -> JSONObject().put("t", "ss").put("v", JSONArray(value.filterIsInstance<String>()))
-            else -> null
+    @Suppress("UNCHECKED_CAST")
+    override fun replaceAll(items: List<PrefItem>): Boolean {
+        val ed = prefs.edit().clear()
+        for (it in items) when (it.type) {
+            "s" -> ed.putString(it.key, it.value as String)
+            "i" -> ed.putInt(it.key, it.value as Int)
+            "l" -> ed.putLong(it.key, it.value as Long)
+            "f" -> ed.putFloat(it.key, it.value as Float)
+            "b" -> ed.putBoolean(it.key, it.value as Boolean)
+            "ss" -> ed.putStringSet(it.key, it.value as Set<String>)
         }
-        if (e != null) out.put(key, e)
+        return ed.commit()
     }
-    return out
 }
 
-private fun decodePrefs(json: JSONObject): List<PrefItem> {
-    val items = ArrayList<PrefItem>()
-    for (key in json.keys()) {
-        val e = json.getJSONObject(key)
-        val t = e.getString("t")
-        val v: Any = when (t) {
-            "s" -> e.getString("v")
-            "i" -> e.getInt("v")
-            "l" -> e.getLong("v")
-            "f" -> e.getDouble("v").toFloat()
-            "b" -> e.getBoolean("v")
-            "ss" -> {
-                val a = e.getJSONArray("v")
-                LinkedHashSet<String>().also { set -> for (i in 0 until a.length()) set.add(a.getString(i)) }
-            }
-            else -> throw IllegalArgumentException("unknown setting type '$t'")
+/** Run at startup: finish or undo a restore that was cut off (app killed, battery died). */
+internal fun MainActivity.recoverBackupState() {
+    try {
+        val note = recoverInterruptedRestore(filesDir, AndroidPrefsStore(prefs))
+        if (note != null) {
+            resetPrefCaches()
+            handler.post { Toast.makeText(this, note, Toast.LENGTH_LONG).show() }
         }
-        items.add(PrefItem(key, t, v))
-    }
-    return items
-}
-
-@Suppress("UNCHECKED_CAST")
-private fun applyPrefItems(ed: SharedPreferences.Editor, items: List<PrefItem>) {
-    for (it in items) when (it.type) {
-        "s" -> ed.putString(it.key, it.value as String)
-        "i" -> ed.putInt(it.key, it.value as Int)
-        "l" -> ed.putLong(it.key, it.value as Long)
-        "f" -> ed.putFloat(it.key, it.value as Float)
-        "b" -> ed.putBoolean(it.key, it.value as Boolean)
-        "ss" -> ed.putStringSet(it.key, it.value as Set<String>)
+    } catch (_: Exception) {
     }
 }
 
@@ -149,55 +117,39 @@ private fun applyPrefItems(ed: SharedPreferences.Editor, items: List<PrefItem>) 
 internal fun backupFileName(): String =
     "sorairo-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".zip"
 
-private fun addTree(zip: ZipOutputStream, base: File, prefix: String) {
-    if (!base.isDirectory) return
-    base.walkTopDown().filter { it.isFile && !it.name.endsWith(".tmp") }.forEach { f ->
-        zip.putNextEntry(ZipEntry(prefix + "/" + f.relativeTo(base).invariantSeparatorsPath))
-        f.inputStream().use { it.copyTo(zip) }
-        zip.closeEntry()
-    }
-}
-
 internal fun MainActivity.exportBackup(uri: Uri) {
+    if (!backupBusy.compareAndSet(false, true)) {
+        Toast.makeText(this, "another backup or restore is still running", Toast.LENGTH_SHORT).show()
+        return
+    }
     Toast.makeText(this, "backing up…", Toast.LENGTH_SHORT).show()
+    // The theme is saved by name as well as position: its position depends on which community themes are installed.
+    val themeRef = ThemeRef(prefs.getInt("theme", 0), pal.name)
     wallpaperExecutor.execute {
         val message = try {
             migrateLogoUri()
             val prefsJson = encodePrefs(prefs.all, SKIP_PREFS)
+            val roots = BACKUP_DIRS.map { it to File(filesDir, it) }
             val wallDir = wallpaperDir()
             val themeDir = File(filesDir, "community-themes")
             val wallCount = wallDir.listFiles()?.count { it.isFile && it.name != "index.json" && !it.name.endsWith(".tmp") } ?: 0
             val themeCount = themeDir.listFiles()?.count { it.isDirectory } ?: 0
             val hasLogo = logoFile() != null
+            val fileCount = roots.sumOf { listTree(it.second).size }
             val dm = resources.displayMetrics
             val version = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { null }
             val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
-            val manifest = JSONObject()
-                .put("format", BACKUP_FORMAT)
-                .put("version", BACKUP_VERSION)
-                .put("appId", packageName)
-                .put("appVersion", version ?: "")
-                .put("created", iso)
-                .put("screen", "${dm.widthPixels}x${dm.heightPixels}@${dm.densityDpi}dpi")
-                .put("wallpapers", wallCount)
-                .put("communityThemes", themeCount)
-                .put("fetchLogo", hasLogo)
+            val manifest = buildManifest(
+                packageName, version ?: "", iso, "${dm.widthPixels}x${dm.heightPixels}@${dm.densityDpi}dpi",
+                wallCount, themeCount, hasLogo, fileCount, themeRef
+            )
             val out = contentResolver.openOutputStream(uri, "wt") ?: error("can't open destination")
-            ZipOutputStream(BufferedOutputStream(out)).use { zip ->
-                zip.setLevel(Deflater.BEST_SPEED)
-                zip.putNextEntry(ZipEntry("manifest.json"))
-                zip.write(manifest.toString(2).toByteArray())
-                zip.closeEntry()
-                zip.putNextEntry(ZipEntry("preferences.json"))
-                zip.write(prefsJson.toString(2).toByteArray())
-                zip.closeEntry()
-                addTree(zip, wallDir, "wallpapers")
-                addTree(zip, themeDir, "community-themes")
-                addTree(zip, logoDir(), "fetch-logo")
-            }
+            writeBackupZip(out, manifest, prefsJson, roots)
             "backup saved · $wallCount wallpapers, $themeCount themes" + if (hasLogo) ", fetch logo" else ""
         } catch (e: Exception) {
             "couldn't back up: ${e.message ?: "unknown error"}"
+        } finally {
+            backupBusy.set(false)
         }
         handler.post { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
     }
@@ -212,17 +164,94 @@ internal fun MainActivity.isZipUri(uri: Uri): Boolean = try {
     } ?: false
 } catch (_: Exception) { false }
 
+/**
+ * Shows what is in the backup and asks before replacing the current setup. A zip that can't be read at all is
+ * refused here, before anything is asked or touched.
+ */
+internal fun MainActivity.confirmAndRestore(uri: Uri, onDone: () -> Unit) {
+    val manifest = try {
+        contentResolver.openInputStream(uri)?.use { peekBackupManifest(it) }
+    } catch (_: Exception) { null }
+    if (manifest == null || manifest.optString("format") != BACKUP_FORMAT) {
+        Toast.makeText(this, "restore failed, nothing was changed: not a Sorairo backup", Toast.LENGTH_LONG).show()
+        return
+    }
+    val version = manifest.optInt("version", -1)
+    if (version > BACKUP_VERSION) {
+        Toast.makeText(this, "restore failed, nothing was changed: made by a newer Sorairo, update the app first", Toast.LENGTH_LONG).show()
+        return
+    }
+    val p = pal
+    var dialog: AlertDialog? = null
+    val root = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(18), dp(16), dp(18), dp(12))
+        background = box(p.cBg or (0xFF shl 24), p.cBlue)
+    }
+    root.addView(txt(15f, p.cBlue, "~/config/restore"))
+    val details = buildString {
+        append("created ").append(manifest.optString("created", "unknown date").replace('T', ' ').removeSuffix("Z")).append('\n')
+        manifest.optJSONObject("theme")?.optString("name")?.takeIf { it.isNotEmpty() }?.let { append("theme ").append(it).append('\n') }
+        append(manifest.optInt("wallpapers", 0)).append(" wallpapers · ")
+        append(manifest.optInt("communityThemes", 0)).append(" community themes")
+        if (manifest.optBoolean("fetchLogo", false)) append(" · fetch logo")
+    }
+    root.addView(txt(11f, p.cFg, details).apply { setPadding(0, dp(8), 0, dp(6)) })
+    root.addView(txt(10f, p.cDim,
+        "This replaces your current settings, wallpapers and community themes. If anything goes wrong, your current setup is put back."))
+    val row = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.END
+        setPadding(0, dp(12), 0, 0)
+    }
+    row.addView(txt(13f, p.cDim, "cancel").apply {
+        setPadding(dp(10), dp(6), dp(14), dp(6))
+        setOnClickListener { dialog?.dismiss() }
+    })
+    row.addView(txt(13f, p.cAccent, "restore ›").apply {
+        setPadding(dp(10), dp(6), dp(4), dp(6))
+        setOnClickListener {
+            dialog?.dismiss()
+            restoreBackupZip(uri, onDone)
+        }
+    })
+    root.addView(row, LinearLayout.LayoutParams(-1, -2))
+    dialog = AlertDialog.Builder(this).create().apply {
+        setView(root)
+        show()
+        window?.setBackgroundDrawableResource(android.R.color.transparent)
+        window?.setLayout(minOf(resources.displayMetrics.widthPixels - dp(40), dp(420)), -2)
+    }
+}
+
 /** Restores a full backup. [onDone] runs on the main thread after a successful restore so the UI can rebuild. */
 internal fun MainActivity.restoreBackupZip(uri: Uri, onDone: () -> Unit) {
+    if (!backupBusy.compareAndSet(false, true)) {
+        Toast.makeText(this, "another backup or restore is still running", Toast.LENGTH_SHORT).show()
+        return
+    }
     Toast.makeText(this, "restoring backup…", Toast.LENGTH_SHORT).show()
     wallpaperExecutor.execute {
-        val error = try { applyBackupZip(uri); null } catch (e: Exception) { e.message ?: "unknown error" }
+        var plan: RestorePlan? = null
+        val error = try {
+            val input = contentResolver.openInputStream(uri) ?: throw BackupException("can't open file")
+            plan = input.use { restoreBackup(it, filesDir, AndroidPrefsStore(prefs)) }
+            null
+        } catch (e: BackupException) {
+            e.message ?: "unknown error"
+        } catch (e: Exception) {
+            e.message ?: "unknown error"
+        }
         handler.post {
-            if (error == null) {
-                wallpaperThumbCache.evictAll()
-                screenWallpaperCache.evictAll()
+            backupBusy.set(false)
+            val done = plan
+            if (error == null && done != null) {
+                afterRestore(done)
                 onDone()
-                Toast.makeText(this, "Sorairo backup restored", Toast.LENGTH_LONG).show()
+                val extra = done.warnings
+                val text = if (extra.isEmpty()) "Sorairo backup restored"
+                else "Sorairo backup restored. " + extra.take(3).joinToString("; ") + if (extra.size > 3) "; +${extra.size - 3} more" else ""
+                Toast.makeText(this, text, Toast.LENGTH_LONG).show()
             } else {
                 Toast.makeText(this, "restore failed, nothing was changed: $error", Toast.LENGTH_LONG).show()
             }
@@ -230,100 +259,84 @@ internal fun MainActivity.restoreBackupZip(uri: Uri, onDone: () -> Unit) {
     }
 }
 
-private fun MainActivity.applyBackupZip(uri: Uri) {
-    val staging = File(cacheDir, "restore-staging")
-    staging.deleteRecursively()
-    check(staging.mkdirs()) { "can't create temp folder" }
-    val stamp = System.currentTimeMillis()
+/**
+ * Settings and files are already in place. Everything the app kept in memory about the old setup (theme list,
+ * scale, text size, wallpaper bitmaps) must go, and the selected theme is looked up by name in the freshly
+ * rebuilt theme list: the saved position alone can point at a different community theme.
+ */
+private fun MainActivity.afterRestore(plan: RestorePlan) {
+    resetPrefCaches()
+    wallpaperThumbCache.evictAll()
+    screenWallpaperCache.evictAll()
+    val wanted = plan.theme ?: return
+    val res = resolveThemeIndex(pals.map { it.name }, builtInCount, wanted.index, wanted.name)
+    if (prefs.getInt("theme", 0) != res.index) prefs.edit().putInt("theme", res.index).commit()
+    res.note?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+}
+
+// ---------------------------------------------------------------- settings-only file
+
+private const val CONFIG_FORMAT = "sorairo-config"
+private const val CONFIG_VERSION = 2
+
+internal fun MainActivity.exportSettingsJson(uri: Uri) {
     try {
-        // 1. unpack to staging (zip-slip safe, size capped)
-        val stagingPath = staging.canonicalPath + File.separator
-        var total = 0L
-        var count = 0
-        val input = contentResolver.openInputStream(uri) ?: error("can't open file")
-        ZipInputStream(BufferedInputStream(input)).use { zin ->
-            while (true) {
-                val entry = zin.nextEntry ?: break
-                if (entry.isDirectory) continue
-                val name = entry.name.replace('\\', '/')
-                check(++count <= MAX_BACKUP_ENTRIES) { "too many files in backup" }
-                val parts = name.split('/')
-                check(!name.startsWith("/") && parts.none { it == ".." || it.isEmpty() }) { "unsafe path in backup" }
-                val allowed = name == "manifest.json" || name == "preferences.json" || parts[0] in BACKUP_DIRS
-                if (!allowed) continue
-                val target = File(staging, name)
-                check(target.canonicalPath.startsWith(stagingPath)) { "unsafe path in backup" }
-                target.parentFile?.mkdirs()
-                target.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = zin.read(buf)
-                        if (n < 0) break
-                        total += n
-                        check(total <= MAX_BACKUP_BYTES) { "backup is too large" }
-                        out.write(buf, 0, n)
-                    }
-                }
-            }
-        }
+        val backup = JSONObject()
+            .put("format", CONFIG_FORMAT)
+            .put("version", CONFIG_VERSION)
+            .put("preferences", encodePrefs(prefs.all, SKIP_PREFS))
+            .put("theme", JSONObject().put("index", prefs.getInt("theme", 0)).put("name", pal.name))
+        contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
+            it.write(backup.toString(2))
+        } ?: throw IllegalStateException("Unable to open destination")
+        Toast.makeText(this, "Sorairo config exported", Toast.LENGTH_SHORT).show()
+    } catch (_: Exception) {
+        Toast.makeText(this, "couldn't export config", Toast.LENGTH_SHORT).show()
+    }
+}
 
-        // 2. validate everything before touching the live data
-        val manifestFile = File(staging, "manifest.json")
-        check(manifestFile.isFile) { "not a Sorairo backup" }
-        val manifest = JSONObject(manifestFile.readText())
-        check(manifest.optString("format") == BACKUP_FORMAT) { "not a Sorairo backup" }
-        val version = manifest.optInt("version", -1)
-        check(version in 1..BACKUP_VERSION) { "made by a newer Sorairo, update the app first" }
-        val prefsFile = File(staging, "preferences.json")
-        check(prefsFile.isFile) { "backup has no settings" }
-        val items = decodePrefs(JSONObject(prefsFile.readText())).filter { it.key !in SKIP_PREFS }.toMutableList()
-        val logoItem = items.firstOrNull { it.key == "logo_file" }
-        if (logoItem != null) {
-            val n = logoItem.value as? String
-            if (n == null || n.contains('/') || n.contains("..") || !File(staging, "fetch-logo/$n").isFile) items.remove(logoItem)
-        }
-        val indexFile = File(staging, "wallpapers/index.json")
-        if (indexFile.isFile) {
-            val arr = JSONObject(indexFile.readText()).getJSONArray("wallpapers")
-            for (i in 0 until arr.length()) {
-                val item = arr.getJSONObject(i)
-                item.getString("id")
-                val f = item.getString("file")
-                check(!f.contains('/') && !f.contains("..")) { "bad wallpaper entry" }
-            }
-        }
-        val before = decodePrefs(encodePrefs(prefs.all, emptySet()))
+/**
+ * Settings-only import. Version 1 files (untyped numbers) are converted using the types of the current settings,
+ * version 2 files are typed. Settings that point at a wallpaper or logo this device doesn't have are dropped.
+ */
+internal fun MainActivity.importSettingsJson(uri: Uri, onDone: () -> Unit) {
+    try {
+        val backup = contentResolver.openInputStream(uri)?.bufferedReader()?.use { JSONObject(it.readText()) }
+            ?: throw IllegalArgumentException("Empty file")
+        require(backup.optString("format") == CONFIG_FORMAT) { "Not a Sorairo config" }
+        val version = backup.optInt("version", -1)
+        require(version in 1..CONFIG_VERSION) { "Unsupported config version" }
+        val values = backup.getJSONObject("preferences")
+        val decoded = if (version == 1) decodeLegacyConfig(values, prefs.all) else decodePrefs(values)
+        val items = decoded.items.filter { it.key !in SKIP_PREFS }.toMutableList()
 
-        // 3. swap folders and settings in; undo everything if any step fails
-        data class Moved(val live: File, val old: File, val had: Boolean)
-        val moved = ArrayList<Moved>()
+        val ids = HashSet<String>()
         try {
-            for (dirName in BACKUP_DIRS) {
-                val live = File(filesDir, dirName)
-                val fresh = File(staging, dirName).also { it.mkdirs() }
-                val old = File(filesDir, "$dirName.old-$stamp")
-                val had = live.exists()
-                if (had) check(live.renameTo(old)) { "couldn't move current $dirName" }
-                moved.add(Moved(live, old, had))
-                check(fresh.renameTo(live)) { "couldn't put restored $dirName in place" }
-            }
-            val ed = prefs.edit().clear()
-            applyPrefItems(ed, items)
-            check(ed.commit()) { "couldn't save settings" }
-        } catch (e: Exception) {
-            for (m in moved.reversed()) {
-                m.live.deleteRecursively()
-                if (m.had) m.old.renameTo(m.live)
-            }
-            try {
-                val ed = prefs.edit().clear()
-                applyPrefItems(ed, before)
-                ed.commit()
-            } catch (_: Exception) {}
-            throw e
+            val arr = JSONObject(File(wallpaperDir(), "index.json").readText()).getJSONArray("wallpapers")
+            for (i in 0 until arr.length()) ids.add(arr.getJSONObject(i).optString("id"))
+        } catch (_: Exception) {
         }
-        moved.forEach { it.old.deleteRecursively() }
-    } finally {
-        staging.deleteRecursively()
+        val warnings = dropDanglingReferences(
+            items, ids,
+            { File(wallpaperDir(), it).isFile },
+            { File(logoDir(), it).isFile }
+        )
+
+        val store = AndroidPrefsStore(prefs)
+        val before = decodePrefs(encodePrefs(prefs.all, emptySet())).items
+        if (!store.replaceAll(items)) {
+            store.replaceAll(before)
+            throw IllegalStateException("couldn't save settings")
+        }
+        resetPrefCaches()
+        backup.optJSONObject("theme")?.let { t ->
+            val res = resolveThemeIndex(pals.map { it.name }, builtInCount, t.optInt("index", 0), t.optString("name").ifEmpty { null })
+            if (prefs.getInt("theme", 0) != res.index) prefs.edit().putInt("theme", res.index).commit()
+        }
+        onDone()
+        val skipped = decoded.skipped.size + warnings.size
+        Toast.makeText(this, "Sorairo config imported" + if (skipped > 0) " ($skipped settings skipped)" else "", Toast.LENGTH_SHORT).show()
+    } catch (_: Exception) {
+        Toast.makeText(this, "invalid or unsupported Sorairo config", Toast.LENGTH_LONG).show()
     }
 }

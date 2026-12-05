@@ -35,4 +35,6 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.viewpager2:viewpager2:1.1.0")
     testImplementation("junit:junit:4.13.2")
+    // Real org.json for JVM unit tests (the Android one is a stub there).
+    testImplementation("org.json:json:20240303")
 }

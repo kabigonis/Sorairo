@@ -125,6 +125,13 @@ class MainActivity : AppCompatActivity() {
         palsCache = null
     }
 
+    /** Forget everything cached from settings or theme files; used after a restore or import replaced them. */
+    internal fun resetPrefCaches() {
+        palsCache = null
+        uiScaleCache = -1f
+        uiTextCache = -1
+    }
+
     internal fun toPal(t: OmarchyThemes.Palette) =
         Pal(t.name, t.bg, t.fg, t.dim, t.blue, t.green, t.accent, t.sel, t.ansiColors)
 
@@ -441,27 +448,7 @@ class MainActivity : AppCompatActivity() {
     internal val exportConfigFile = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri != null) {
-            try {
-                val values = JSONObject()
-                prefs.all.forEach { (key, value) ->
-                    when (value) {
-                        is Set<*> -> values.put(key, JSONArray(value.filterIsInstance<String>()))
-                        is String, is Int, is Long, is Float, is Boolean -> values.put(key, value)
-                    }
-                }
-                val backup = JSONObject()
-                    .put("format", "sorairo-config")
-                    .put("version", 1)
-                    .put("preferences", values)
-                contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
-                    it.write(backup.toString(2))
-                } ?: throw IllegalStateException("Unable to open destination")
-                Toast.makeText(this, "Sorairo config exported", Toast.LENGTH_SHORT).show()
-            } catch (_: Exception) {
-                Toast.makeText(this, "couldn't export config", Toast.LENGTH_SHORT).show()
-            }
-        }
+        if (uri != null) exportSettingsJson(uri)
     }
 
     internal val exportBackupZip = registerForActivityResult(
@@ -473,59 +460,17 @@ class MainActivity : AppCompatActivity() {
     internal val importConfigFile = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null && isZipUri(uri)) {
-            restoreBackupZip(uri) {
-                apps = visibleApps()
-                adapter.items = apps
-                adapter.notifyDataSetChanged()
-                rebuild(false)
-                fillSettings()
-                setScroll.scrollTo(0, 0)
-                showOverlay()
-            }
-        } else if (uri != null) {
-            try {
-                val backup = contentResolver.openInputStream(uri)?.bufferedReader()?.use {
-                    JSONObject(it.readText())
-                } ?: throw IllegalArgumentException("Empty file")
-                require(backup.optString("format") == "sorairo-config") { "Not a Sorairo config" }
-                require(backup.optInt("version", -1) == 1) { "Unsupported config version" }
-                val values = backup.getJSONObject("preferences")
-                val editor = prefs.edit().clear()
-                val keys = values.keys()
-                while (keys.hasNext()) {
-                    val key = keys.next()
-                    when (val value = values.get(key)) {
-                        is JSONObject -> Unit
-                        is JSONArray -> {
-                            val set = LinkedHashSet<String>()
-                            for (i in 0 until value.length()) {
-                                val item = value.optString(i, "")
-                                if (item.isNotEmpty()) set.add(item)
-                            }
-                            editor.putStringSet(key, set)
-                        }
-                        is String -> editor.putString(key, value)
-                        is Boolean -> editor.putBoolean(key, value)
-                        is Int -> editor.putInt(key, value)
-                        is Long -> editor.putLong(key, value)
-                        is Double -> editor.putFloat(key, value.toFloat())
-                        else -> Unit
-                    }
-                }
-                editor.apply()
-                apps = visibleApps()
-                adapter.items = apps
-                adapter.notifyDataSetChanged()
-                rebuild(false)
-                fillSettings()
-                setScroll.scrollTo(0, 0)
-                showOverlay()
-                Toast.makeText(this, "Sorairo config imported", Toast.LENGTH_SHORT).show()
-            } catch (_: Exception) {
-                Toast.makeText(this, "invalid or unsupported Sorairo config", Toast.LENGTH_LONG).show()
-            }
+        val refresh = {
+            apps = visibleApps()
+            adapter.items = apps
+            adapter.notifyDataSetChanged()
+            rebuild(false)
+            fillSettings()
+            setScroll.scrollTo(0, 0)
+            showOverlay()
         }
+        if (uri != null && isZipUri(uri)) confirmAndRestore(uri, refresh)
+        else if (uri != null) importSettingsJson(uri, refresh)
     }
 
     internal val pickWall = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -741,6 +686,7 @@ class MainActivity : AppCompatActivity() {
         }
         hideStatusBar()
 
+        recoverBackupState()
         allApps = loadApps()
         apps = visibleApps()
         initHistory()
