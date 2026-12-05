@@ -73,7 +73,7 @@ internal fun MainActivity.anchorDialogToTop(
     val rootRight = rl[0] + root.width
     val rootBottom = rl[1] + root.height
     val margin = dp(8)
-    var imeH = 0
+    var imeH = imeBottomNow
     var slideX = 0f
     var slideY = -dp(10).toFloat()
     var refit: ((Int, Int) -> Unit)? = null
@@ -235,8 +235,13 @@ internal fun MainActivity.anchorDialogToTop(
         }
         // Keyboard height changes of a few px are measurement noise, not a real change: ignore them (a 1px flicker
         // here re-fitted the popup twice a second and made it shiver). Opening and closing always pass through.
-        val setIme: (Int) -> Unit = { h ->
-            if ((h == 0) != (imeH == 0) || abs(h - imeH) >= dp(8)) {
+        // While the keyboard animates, the popup follows it frame by frame (below); the slower polling must not fight that.
+        var imeFollowing = false
+        val setIme: (Int) -> Unit = { reading ->
+            val h = maxOf(reading, imeBottomNow)
+            if (imeFollowing) {
+                // ignore: the animation callback is driving the position
+            } else if ((h == 0) != (imeH == 0) || abs(h - imeH) >= dp(8)) {
                 imeH = h
                 applyFit()
             }
@@ -249,6 +254,41 @@ internal fun MainActivity.anchorDialogToTop(
             }
         }
         decor.postDelayed(poll, 120L)
+        // Move with the keyboard itself instead of trailing it: every animation frame places the popup directly
+        // (no separate glide), so it rises and falls in step with the keyboard.
+        ViewCompat.setWindowInsetsAnimationCallback(
+            decor,
+            object : androidx.core.view.WindowInsetsAnimationCompat.Callback(
+                androidx.core.view.WindowInsetsAnimationCompat.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE
+            ) {
+                override fun onPrepare(animation: androidx.core.view.WindowInsetsAnimationCompat) {
+                    if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) imeFollowing = true
+                }
+
+                override fun onProgress(
+                    insets: WindowInsetsCompat,
+                    runningAnimations: MutableList<androidx.core.view.WindowInsetsAnimationCompat>
+                ): WindowInsetsCompat {
+                    val fit = refit
+                    if (imeFollowing && fit != null && dialog.isShowing && decor.width > 0 && decor.height > 0) {
+                        imeH = maxOf(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom, imeBottomNow)
+                        val ph = if (fitState.hintH > 0) fitState.hintH else decor.height
+                        moveAnim?.cancel()
+                        fit(decor.width, ph)
+                        lastTargetY = lp.y
+                        w.attributes = lp
+                    }
+                    return insets
+                }
+
+                override fun onEnd(animation: androidx.core.view.WindowInsetsAnimationCompat) {
+                    if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) {
+                        imeFollowing = false
+                        setIme(readIme())
+                    }
+                }
+            }
+        )
         ViewCompat.setOnApplyWindowInsetsListener(decor) { _, insets ->
             // Use the same combined reading as the poll. Reading only the insets here made the two disagree on builds
             // that report 0 to a popup, and they overwrote each other's value (the popup bobbed up and down).
