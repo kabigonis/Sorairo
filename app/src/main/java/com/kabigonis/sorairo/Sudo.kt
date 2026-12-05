@@ -48,7 +48,7 @@ internal fun MainActivity.requireSudo(reason: String, action: () -> Unit) {
         sudoAuth.launch(prompt)
     } catch (_: Exception) {
         pendingSudo = null
-        Toast.makeText(this, "sudo: couldn't open the screen-lock prompt", Toast.LENGTH_LONG).show()
+        sorairoToast(this, "sudo: couldn't open the screen-lock prompt", Toast.LENGTH_LONG)
     }
 }
 
@@ -56,7 +56,7 @@ internal fun MainActivity.onSudoResult(ok: Boolean) {
     val action = pendingSudo
     pendingSudo = null
     if (!ok || action == null) {
-        Toast.makeText(this, "sudo: authentication failed", Toast.LENGTH_SHORT).show()
+        sorairoToast(this, "sudo: authentication failed", Toast.LENGTH_SHORT)
         refreshOmarchyActionTray()
         return
     }

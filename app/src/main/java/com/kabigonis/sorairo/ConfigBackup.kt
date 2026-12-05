@@ -106,7 +106,7 @@ internal fun MainActivity.recoverBackupState() {
         val note = recoverInterruptedRestore(filesDir, AndroidPrefsStore(prefs))
         if (note != null) {
             resetPrefCaches()
-            handler.post { Toast.makeText(this, note, Toast.LENGTH_LONG).show() }
+            handler.post { sorairoToast(this, note, Toast.LENGTH_LONG) }
         }
     } catch (_: Exception) {
     }
@@ -119,10 +119,10 @@ internal fun backupFileName(): String =
 
 internal fun MainActivity.exportBackup(uri: Uri) {
     if (!backupBusy.compareAndSet(false, true)) {
-        Toast.makeText(this, "another backup or restore is still running", Toast.LENGTH_SHORT).show()
+        sorairoToast(this, "another backup or restore is still running", Toast.LENGTH_SHORT)
         return
     }
-    Toast.makeText(this, "backing up…", Toast.LENGTH_SHORT).show()
+    sorairoToast(this, "backing up…", Toast.LENGTH_SHORT)
     // The theme is saved by name as well as position: its position depends on which community themes are installed.
     val themeRef = ThemeRef(prefs.getInt("theme", 0), pal.name)
     wallpaperExecutor.execute {
@@ -151,7 +151,7 @@ internal fun MainActivity.exportBackup(uri: Uri) {
         } finally {
             backupBusy.set(false)
         }
-        handler.post { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
+        handler.post { sorairoToast(this, message, Toast.LENGTH_LONG) }
     }
 }
 
@@ -173,12 +173,12 @@ internal fun MainActivity.confirmAndRestore(uri: Uri, onDone: () -> Unit) {
         contentResolver.openInputStream(uri)?.use { peekBackupManifest(it) }
     } catch (_: Exception) { null }
     if (manifest == null || manifest.optString("format") != BACKUP_FORMAT) {
-        Toast.makeText(this, "restore failed, nothing was changed: not a Sorairo backup", Toast.LENGTH_LONG).show()
+        sorairoToast(this, "restore failed, nothing was changed: not a Sorairo backup", Toast.LENGTH_LONG)
         return
     }
     val version = manifest.optInt("version", -1)
     if (version > BACKUP_VERSION) {
-        Toast.makeText(this, "restore failed, nothing was changed: made by a newer Sorairo, update the app first", Toast.LENGTH_LONG).show()
+        sorairoToast(this, "restore failed, nothing was changed: made by a newer Sorairo, update the app first", Toast.LENGTH_LONG)
         return
     }
     val p = pal
@@ -227,10 +227,10 @@ internal fun MainActivity.confirmAndRestore(uri: Uri, onDone: () -> Unit) {
 /** Restores a full backup. [onDone] runs on the main thread after a successful restore so the UI can rebuild. */
 internal fun MainActivity.restoreBackupZip(uri: Uri, onDone: () -> Unit) {
     if (!backupBusy.compareAndSet(false, true)) {
-        Toast.makeText(this, "another backup or restore is still running", Toast.LENGTH_SHORT).show()
+        sorairoToast(this, "another backup or restore is still running", Toast.LENGTH_SHORT)
         return
     }
-    Toast.makeText(this, "restoring backup…", Toast.LENGTH_SHORT).show()
+    sorairoToast(this, "restoring backup…", Toast.LENGTH_SHORT)
     wallpaperExecutor.execute {
         var plan: RestorePlan? = null
         val error = try {
@@ -251,9 +251,9 @@ internal fun MainActivity.restoreBackupZip(uri: Uri, onDone: () -> Unit) {
                 val extra = done.warnings
                 val text = if (extra.isEmpty()) "Sorairo backup restored"
                 else "Sorairo backup restored. " + extra.take(3).joinToString("; ") + if (extra.size > 3) "; +${extra.size - 3} more" else ""
-                Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+                sorairoToast(this, text, Toast.LENGTH_LONG)
             } else {
-                Toast.makeText(this, "restore failed, nothing was changed: $error", Toast.LENGTH_LONG).show()
+                sorairoToast(this, "restore failed, nothing was changed: $error", Toast.LENGTH_LONG)
             }
         }
     }
@@ -271,7 +271,7 @@ private fun MainActivity.afterRestore(plan: RestorePlan) {
     val wanted = plan.theme ?: return
     val res = resolveThemeIndex(pals.map { it.name }, builtInCount, wanted.index, wanted.name)
     if (prefs.getInt("theme", 0) != res.index) prefs.edit().putInt("theme", res.index).commit()
-    res.note?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+    res.note?.let { sorairoToast(this, it, Toast.LENGTH_LONG) }
 }
 
 // ---------------------------------------------------------------- settings-only file
@@ -289,9 +289,9 @@ internal fun MainActivity.exportSettingsJson(uri: Uri) {
         contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
             it.write(backup.toString(2))
         } ?: throw IllegalStateException("Unable to open destination")
-        Toast.makeText(this, "Sorairo config exported", Toast.LENGTH_SHORT).show()
+        sorairoToast(this, "Sorairo config exported", Toast.LENGTH_SHORT)
     } catch (_: Exception) {
-        Toast.makeText(this, "couldn't export config", Toast.LENGTH_SHORT).show()
+        sorairoToast(this, "couldn't export config", Toast.LENGTH_SHORT)
     }
 }
 
@@ -335,8 +335,8 @@ internal fun MainActivity.importSettingsJson(uri: Uri, onDone: () -> Unit) {
         }
         onDone()
         val skipped = decoded.skipped.size + warnings.size
-        Toast.makeText(this, "Sorairo config imported" + if (skipped > 0) " ($skipped settings skipped)" else "", Toast.LENGTH_SHORT).show()
+        sorairoToast(this, "Sorairo config imported" + if (skipped > 0) " ($skipped settings skipped)" else "", Toast.LENGTH_SHORT)
     } catch (_: Exception) {
-        Toast.makeText(this, "invalid or unsupported Sorairo config", Toast.LENGTH_LONG).show()
+        sorairoToast(this, "invalid or unsupported Sorairo config", Toast.LENGTH_LONG)
     }
 }

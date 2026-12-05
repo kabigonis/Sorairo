@@ -221,7 +221,7 @@ class ScreenRecordService : Service() {
     }
 
     private fun toast(message: String) {
-        main.post { Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show() }
+        main.post { sorairoToast(applicationContext, message, Toast.LENGTH_LONG) }
     }
 
     private fun notifyChange() {

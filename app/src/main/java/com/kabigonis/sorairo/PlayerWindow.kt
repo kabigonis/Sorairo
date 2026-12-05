@@ -88,7 +88,7 @@ internal fun MainActivity.registerPowerampModeReceiverIfNeeded(controller: Media
                     }
                     updatePowerampButtons(curWs)
                 } catch (_: Exception) {
-                    Toast.makeText(this@registerPowerampModeReceiverIfNeeded, "Poweramp state unavailable", Toast.LENGTH_SHORT).show()
+                    sorairoToast(this@registerPowerampModeReceiverIfNeeded, "Poweramp state unavailable", Toast.LENGTH_SHORT)
                 }
             }
         }
@@ -111,7 +111,7 @@ internal fun MainActivity.registerPowerampModeReceiverIfNeeded(controller: Media
         updatePowerampButtons(curWs)
     } catch (_: Exception) {
         powerampModeReceiver = null
-        Toast.makeText(this, "Poweramp state unavailable", Toast.LENGTH_SHORT).show()
+        sorairoToast(this, "Poweramp state unavailable", Toast.LENGTH_SHORT)
     }
 }
 
@@ -159,7 +159,7 @@ internal fun MainActivity.sendPowerampModeCommand(command: Int, extra: String, m
         else powerampRepeatMode = mode
         updatePowerampButtons(curWs)
     } catch (_: Exception) {
-        Toast.makeText(this, "Poweramp $label failed", Toast.LENGTH_SHORT).show()
+        sorairoToast(this, "Poweramp $label failed", Toast.LENGTH_SHORT)
     }
 }
 

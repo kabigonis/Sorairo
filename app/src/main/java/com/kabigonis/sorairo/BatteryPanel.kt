@@ -239,7 +239,7 @@ internal fun MainActivity.showBatteryPanel() {
             style(balancedBtn, !on, true)
             handler.postDelayed({ if (dialog?.isShowing == true) render(true) }, 700) // ...then confirm
         } else {
-            Toast.makeText(this, "Opening Battery Saver settings", Toast.LENGTH_SHORT).show()
+            sorairoToast(this, "Opening Battery Saver settings", Toast.LENGTH_SHORT)
             try {
                 startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (_: Exception) {

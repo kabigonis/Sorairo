@@ -346,10 +346,10 @@ internal fun MainActivity.installCommunityTheme(t: CatalogTheme, state: TextView
                 onThemeApplied(index, communityInstalled = true)
                 fillCommunityThemes()
                 showOverlay()
-                Toast.makeText(this, "applied ${palette.name}", Toast.LENGTH_SHORT).show()
+                sorairoToast(this, "applied ${palette.name}", Toast.LENGTH_SHORT)
             }.onFailure { e ->
                 state.text = "failed, tap to retry"
-                Toast.makeText(this, "couldn't install ${t.title}: ${e.message}", Toast.LENGTH_LONG).show()
+                sorairoToast(this, "couldn't install ${t.title}: ${e.message}", Toast.LENGTH_LONG)
             }
         }
     }
@@ -370,5 +370,5 @@ internal fun MainActivity.removeCommunityTheme(t: CatalogTheme) {
     if (activeChanged) rebuild(false)
     fillCommunityThemes()
     showOverlay()
-    Toast.makeText(this, "removed ${t.title}", Toast.LENGTH_SHORT).show()
+    sorairoToast(this, "removed ${t.title}", Toast.LENGTH_SHORT)
 }
