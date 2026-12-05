@@ -94,6 +94,8 @@ internal fun MainActivity.buildPage(ws: Int): View {
     fun focusInput() {
         if (field != null) {
             drawerOwnsIme = false
+            promptWantsIme = true
+            promptRefocusBudget = 3
             field.requestFocus()
             (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
                 .showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
