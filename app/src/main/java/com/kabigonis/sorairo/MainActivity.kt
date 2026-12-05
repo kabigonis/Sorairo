@@ -595,6 +595,7 @@ class MainActivity : AppCompatActivity() {
     internal var promptWantsIme = false
     internal var promptRefocusBudget = 0
     internal var imeBottomNow = 0
+    internal var lastImeHeight = 0
 
     internal var activeSessionsListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
 
@@ -1056,6 +1057,7 @@ class MainActivity : AppCompatActivity() {
             val stable = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             imeBottomNow = ime.bottom
+            if (ime.bottom > dp(100)) lastImeHeight = ime.bottom
             // No horizontal padding: the pager must reach the screen edges so workspaces slide in and out
             // without a wallpaper gap. The bar and each page add their own 12dp.
             val imeBottom = if (terminalOwnsIme()) ime.bottom else 0

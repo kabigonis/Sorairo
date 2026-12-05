@@ -243,9 +243,16 @@ internal fun MainActivity.anchorDialogToTop(
         var imeFollowing = false
         val setIme: (Int) -> Unit = { reading ->
             val h = maxOf(reading, imeBottomNow)
+            if (h > dp(100)) lastImeHeight = h
             if (imeFollowing) {
                 // ignore: the animation callback is driving the position
             } else if ((h == 0) != (imeH == 0) || abs(h - imeH) >= dp(8)) {
+                imeH = h
+                applyFit()
+            }
+        }
+        fitState.applyIme = { h ->
+            if (h != imeH) {
                 imeH = h
                 applyFit()
             }
@@ -275,7 +282,8 @@ internal fun MainActivity.anchorDialogToTop(
                 ): WindowInsetsCompat {
                     val fit = refit
                     if (imeFollowing && fit != null && dialog.isShowing && decor.width > 0 && decor.height > 0) {
-                        imeH = maxOf(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom, imeBottomNow)
+                        // never lower than the height the popup is already heading for, so it does not step back down
+                        imeH = maxOf(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom, imeBottomNow, fitState.imeHint)
                         val ph = if (fitState.hintH > 0) fitState.hintH else decor.height
                         moveAnim?.cancel()
                         fit(decor.width, ph)
@@ -288,6 +296,7 @@ internal fun MainActivity.anchorDialogToTop(
                 override fun onEnd(animation: androidx.core.view.WindowInsetsAnimationCompat) {
                     if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) {
                         imeFollowing = false
+                        fitState.imeHint = 0
                         setIme(readIme())
                     }
                 }
@@ -309,6 +318,9 @@ internal fun MainActivity.anchorDialogToTop(
 private class PopupFitState {
     var hintH = 0
     var refit: (() -> Unit)? = null
+    /** Keyboard height the popup is already heading for (0 = none), set before the keyboard actually starts. */
+    var imeHint = 0
+    var applyIme: ((Int) -> Unit)? = null
 }
 
 private val fitStates = java.util.WeakHashMap<AlertDialog, PopupFitState>()
@@ -318,6 +330,22 @@ internal fun setPopupHeightHint(dialog: AlertDialog?, h: Int) {
     val st = fitStates[dialog ?: return] ?: return
     st.hintH = h
     st.refit?.invoke()
+}
+
+/**
+ * Starts moving the popup out of the keyboard's way *now*, in one glide, instead of waiting for the keyboard to start
+ * and then trailing it. Call with [show] = true right before a text field in the popup asks for the keyboard and with
+ * false when the keyboard is dismissed.
+ */
+internal fun MainActivity.setPopupKeyboardHint(dialog: AlertDialog?, show: Boolean) {
+    val st = fitStates[dialog ?: return] ?: return
+    val h = if (show) {
+        if (lastImeHeight > 0) lastImeHeight else (resources.displayMetrics.heightPixels * 0.42f).toInt()
+    } else {
+        0
+    }
+    st.imeHint = h
+    st.applyIme?.invoke(h)
 }
 
 internal fun MainActivity.showCalendarPopup() {

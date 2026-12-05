@@ -740,6 +740,7 @@ internal fun MainActivity.showWorldClockPanel() {
         searchSeq++
         pendingSearch?.let { handler.removeCallbacks(it) }
         imm.hideSoftInputFromWindow(input.windowToken, 0)
+        setPopupKeyboardHint(dialog, false)
         suppressQuery = true
         input.setText("")
         suppressQuery = false
@@ -956,6 +957,7 @@ internal fun MainActivity.showWorldClockPanel() {
             onQueryChanged()
         }
         input.requestFocus()
+        setPopupKeyboardHint(dialog, true)
         input.postDelayed({ imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT) }, 160L)
     }
 
