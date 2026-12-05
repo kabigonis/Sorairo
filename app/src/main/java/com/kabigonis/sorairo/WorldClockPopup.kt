@@ -968,7 +968,7 @@ internal fun MainActivity.showWorldClockPanel() {
             }
         }
     }
-    dialog = showBarDialog(BarKind.WORLD_CLOCK, root, 440) {
+    dialog = showBarDialog(BarKind.WORLD_CLOCK, root, 440, (screenH * 0.55f).toInt()) {
         handler.removeCallbacks(tick)
         pendingSearch?.let { handler.removeCallbacks(it) }
         pickHide?.let { handler.removeCallbacks(it) }

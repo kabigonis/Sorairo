@@ -48,7 +48,8 @@ internal fun MainActivity.anchorDialogToTop(
     horizontal: Int,
     sideMarginPx: Int = 0,
     panelWidth: Int = 0,
-    anchor: View? = null
+    anchor: View? = null,
+    reserveHeightPx: Int = 0
 ) {
     if (dialog == null) return
     val w = dialog.window ?: return
@@ -137,10 +138,13 @@ internal fun MainActivity.anchorDialogToTop(
                 } else {
                     (rect?.left ?: (rootRight - dp(BAR_SIDE_DP))) - pw - gap
                 }
-                // level with the icon that opened it; moved up if it would run off the screen
+                // level with the icon that opened it, but lifted so the popup's tallest state (e.g. the World Clock with
+                // its search list open) already fits. It then opens where it will stay instead of jumping up later,
+                // and only the keyboard moves it.
                 val y = if (haveA) al[1] - dp(6) else (rect?.top ?: margin)
+                val tall = maxOf(ph, reserveHeightPx)
                 lp.x = x.coerceIn(margin, maxOf(margin, rootRight - pw - margin))
-                lp.y = y.coerceIn(rootTop + margin, maxOf(rootTop + margin, rootBottom - imeH - ph - margin))
+                lp.y = y.coerceIn(rootTop + margin, maxOf(rootTop + margin, rootBottom - imeH - tall - margin))
             }
             val decor0 = w.decorView
             val wSpec = if (lp.width > 0) View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY)
