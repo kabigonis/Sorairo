@@ -416,7 +416,11 @@ internal class WaybarLayout(private val act: MainActivity) : FrameLayout(act) {
                 lastY = ev.y
                 pendingId = moduleAt(ev.x, ev.y)
                 val delay = ViewConfiguration.getLongPressTimeout().toLong()
-                if (pendingId != null) {
+                if (act.barLocked()) {
+                    // Locked: no module drag and no dock drag. Taps still reach the modules.
+                    pendingId = null
+                    dockPending = false
+                } else if (pendingId != null) {
                     postDelayed(longPress, delay)
                 } else {
                     // empty part of the bar: a long press lifts the whole bar so it can be docked to an edge

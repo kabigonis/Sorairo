@@ -30,6 +30,19 @@ internal const val BAR_H_DP = 40
 internal const val BAR_SIDE_DP = 64
 
 private const val DOCK_KEY = "bar_dock"
+private const val LOCK_KEY = "bar_locked"
+
+/**
+ * True while the bar is locked: its modules and its dock edge can no longer be dragged (long-press does nothing)
+ * and the terminal's `bar` / `barreset` refuse too. Taps and everything else on the bar keep working.
+ * The lock is a plain setting: it is never behind sudo, so it can always be switched off again.
+ */
+internal fun MainActivity.barLocked(): Boolean = prefs.getBoolean(LOCK_KEY, false)
+
+internal fun MainActivity.setBarLocked(on: Boolean) {
+    prefs.edit().putBoolean(LOCK_KEY, on).apply()
+    refreshOmarchyActionTray()
+}
 
 private class DockViews(val content: LinearLayout, val bar: WaybarLayout, val body: View)
 

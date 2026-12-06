@@ -266,11 +266,15 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
                 "  <app name>     launch (fuzzy match)"
             ).forEach { say(it) }
             "clear" -> sb.clear()
-            "barreset" -> { resetBarLayout(); setBarDock(DOCK_TOP); say("bar layout reset", p.cGreen) }
+            "barreset" -> {
+                if (barLocked()) say("bar is locked: unlock it from the tray first", p.cDim)
+                else { resetBarLayout(); setBarDock(DOCK_TOP); say("bar layout reset", p.cGreen) }
+            }
             "bar" -> {
                 val edge = dockFromName(arg)
                 when {
                     arg.isEmpty() -> say("bar dock: ${dockName(barDock())}  (bar top|bottom|left|right)", p.cGreen)
+                    edge != null && barLocked() -> say("bar is locked: unlock it from the tray first", p.cDim)
                     edge != null -> { setBarDock(edge); say("bar docked ${dockName(edge)}", p.cGreen) }
                     else -> say("usage: bar top|bottom|left|right", p.cDim)
                 }
