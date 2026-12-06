@@ -280,7 +280,7 @@ internal fun MainActivity.showWorldClockPanel() {
     // a clock added) the window itself would jump. Animate the root's height from the old to the new size.
     var resizeAnim: ValueAnimator? = null
     var resizeDepth = 0
-    fun smoothResize(change: () -> Unit) {
+    fun smoothResize(follow: View? = null, change: () -> Unit) {
         val startH = root.height
         if (resizeDepth > 0 || dialog?.isShowing != true || startH <= 0 || root.width <= 0) {
             change()
@@ -310,15 +310,20 @@ internal fun MainActivity.showWorldClockPanel() {
         setPopupHeightHint(dialog, endH + extra)
         rlp.height = startH
         root.layoutParams = rlp
+        // the follow view (the add/jump button area) is already laid out at its final spot; shift it so its distance
+        // from the box's bottom edge stays constant while the box grows or shrinks, i.e. it rides down/up with the box
+        follow?.translationY = (startH - endH).toFloat()
         resizeAnim = ValueAnimator.ofInt(startH, endH).apply {
             duration = 260L
             interpolator = DecelerateInterpolator(1.6f)
             addUpdateListener {
                 rlp.height = it.animatedValue as Int
                 root.layoutParams = rlp
+                follow?.translationY = (rlp.height - endH).toFloat()
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
+                    follow?.translationY = 0f
                     rlp.height = ViewGroup.LayoutParams.WRAP_CONTENT
                     root.layoutParams = rlp
                     if (resizeAnim === animation) setPopupHeightHint(dialog, 0)
@@ -741,7 +746,7 @@ internal fun MainActivity.showWorldClockPanel() {
     fun smoothly(change: () -> Unit) {
         val saved = addArea.layoutTransition
         addArea.layoutTransition = null
-        smoothResize(change)
+        smoothResize(addArea, change)
         addArea.postDelayed({ addArea.layoutTransition = saved }, 360L)
     }
 
