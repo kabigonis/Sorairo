@@ -512,7 +512,7 @@ class MainActivity : AppCompatActivity() {
                 prefs.edit().putString("logo_uri", uri.toString()).apply()
                 sorairoToast(this, "logo kept as a link: it won't be included in backups", Toast.LENGTH_LONG)
             }
-            prefs.edit().putInt("logo", 3).apply()
+            prefs.edit().putInt("logo", logoNames.indexOf("image")).apply()
             // Rebuild the home UI without reopening the root config page. The
             // style submenu is restored below after the new UI is in place.
             rebuild(!returnToStyle)

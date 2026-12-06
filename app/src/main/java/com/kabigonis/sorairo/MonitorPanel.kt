@@ -92,24 +92,13 @@ internal fun MainActivity.logoDrawable(): Drawable? {
     }
 }
 
-/** Simplified outline Android robot: few characters, so it stays readable at a larger size than the detailed art. */
-private val androidBlockArt: String = listOf(
-    "     \\        /     ",
-    "      .------.      ",
-    "    .'  o  o  '.    ",
-    "    '----------'    ",
-    "  .--. .------. .--.",
-    "  |  | |      | |  |",
-    "  |  | |      | |  |",
-    "  '--' |      | '--'",
-    "       '------'     ",
-    "        |    |      ",
-    "        '----'      "
-).joinToString("\n")
+/** Saved fetch logo index. With nothing saved, the default is the Omarchy mark. */
+internal fun MainActivity.logoIndex(): Int =
+    prefs.getInt("logo", logoNames.indexOf("omarchy")).coerceIn(0, logoNames.size - 1)
 
 internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
     val p = pal
-    val name = logoNames[prefs.getInt("logo", 0).coerceIn(0, logoNames.size - 1)]
+    val name = logoNames[logoIndex()]
     if (name == "none") return null
     if (name == "image") {
         val d = logoDrawable()
@@ -122,7 +111,8 @@ internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
             }
         }
     }
-    if (name == "omarchy") {
+    // "image" only gets here when no custom image is stored: show the Omarchy mark, never a leftover logo.
+    if (name == "omarchy" || name == "image") {
         return object : View(this) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = p.cAccent
@@ -161,7 +151,7 @@ internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
             layoutParams = LinearLayout.LayoutParams(dp(sizeDp * 5 / 6), dp(sizeDp * 5 / 6)).apply { marginEnd = dp(16) }
         }
     }
-    val art = if (name == "arch") archArt else androidBlockArt
+    val art = archArt
     val artCols = art.lines().maxOf { it.length }
     // The font size follows the width of the fetch window: the art gets ~30% of the row, clamped to 5-8sp, so a wide
     // window gets a bigger logo and a narrow one keeps the info column readable.

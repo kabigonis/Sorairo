@@ -562,8 +562,8 @@ internal fun MainActivity.fillStyleSettings() {
         cycle("opacity", opacities.size, 2)
     }
     row("launch style", mode) { cycle("mode", launchModes.size) }
-    row("fetch logo", logoNames[prefs.getInt("logo", 0).coerceIn(0, logoNames.size - 1)]) {
-        val n = (prefs.getInt("logo", 0) + 1) % logoNames.size
+    row("fetch logo", logoNames[logoIndex()]) {
+        val n = (logoIndex() + 1) % logoNames.size
         prefs.edit().putInt("logo", n).apply()
         if (logoNames[n] == "image" && !hasCustomLogo()) {
             pickLogoFromStyle()
