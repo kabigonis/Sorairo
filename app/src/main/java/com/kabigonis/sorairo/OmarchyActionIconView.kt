@@ -14,7 +14,7 @@ import kotlin.math.min
  * The drawing intentionally avoids emoji, Material icons and font glyph substitutions.
  */
 internal enum class OmarchyGlyph {
-    RECORD, RECORD_VIDEO, HAND, NIGHT_LIGHT, MUTED_BELL, COFFEE, SUDO
+    RECORD, RECORD_VIDEO, HAND, NIGHT_LIGHT, MUTED_BELL, COFFEE, SUDO, BAR_LOCK
 }
 
 internal class OmarchyActionIconView(
@@ -99,7 +99,28 @@ internal class OmarchyActionIconView(
             OmarchyGlyph.MUTED_BELL -> drawMutedBell(canvas)
             OmarchyGlyph.COFFEE -> drawCoffee(canvas)
             OmarchyGlyph.SUDO -> drawSudo(canvas)
+            OmarchyGlyph.BAR_LOCK -> drawPadlock(canvas, closed = active)
         }
+    }
+
+    /** Padlock: shackle shut when [closed] (the bar is locked), swung open when it is not. */
+    private fun drawPadlock(c: Canvas, closed: Boolean) {
+        c.drawRect(RectF(5.2f, 10.6f, 18.8f, 20.6f), stroke)
+        c.drawCircle(12f, 15.2f, 1.5f, fill)
+        val shackle = Path().apply {
+            if (closed) {
+                moveTo(8f, 10.6f)
+                lineTo(8f, 7.6f)
+                cubicTo(8f, 2.9f, 16f, 2.9f, 16f, 7.6f)
+                lineTo(16f, 10.6f)
+            } else {
+                moveTo(8f, 10.6f)
+                lineTo(8f, 7.6f)
+                cubicTo(8f, 2.9f, 16f, 2.9f, 16f, 7.6f)
+                lineTo(16f, 8.2f)
+            }
+        }
+        c.drawPath(shackle, stroke)
     }
 
     private fun drawRecord(c: Canvas) {
