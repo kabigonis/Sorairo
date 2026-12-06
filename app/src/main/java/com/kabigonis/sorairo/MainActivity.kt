@@ -141,7 +141,10 @@ class MainActivity : AppCompatActivity() {
             .filter { !it.isLight && it.name.lowercase().replace(" ", "") !in have }
             .map { toPal(it) }
         builtInCount = builtIn.size
-        return builtIn + CommunityThemes.loadInstalled(this).map { toPal(it) }
+        // Generated (Theme match) themes come last, after every community theme, so the
+        // position math that maps community themes to the online catalog is unaffected.
+        return builtIn + CommunityThemes.loadInstalled(this).map { toPal(it) } +
+            GeneratedThemes.loadAll(this).map { toPal(it.palette) }
     }
     internal val fontNames = listOf(
         "monospace", "serif-monospace", "sans-serif", "sans-serif-condensed", "casual", "serif"
@@ -297,6 +300,14 @@ class MainActivity : AppCompatActivity() {
     }
     internal var wallpaperPageOpen = false
     internal var wallpaperTab = "theme"
+    // Theme match tab state (see ThemeMatchUi.kt). Kept in memory only.
+    internal var matchWallpaperId: String? = null
+    internal var matchStyle: ThemeMatch.Style? = null
+    internal var matchLight = false
+    internal var matchResult: ThemeMatch.Generated? = null
+    internal var matchResultKey = ""
+    internal var matchBusy = false
+    internal var matchPreviousTheme = -1
     internal var wallpaperPageShell: LinearLayout? = null
     internal var wallpaperMigrationStarted = false
     internal val screenWallpaperCache = object : LruCache<String, android.graphics.Bitmap>(3) {

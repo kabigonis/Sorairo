@@ -594,6 +594,11 @@ internal fun MainActivity.applyThemeWallpaper(entry: WallpaperEntry) {
 
 internal fun MainActivity.onThemeApplied(index: Int, communityInstalled: Boolean = false) {
     if (!prefs.getBoolean("wallpaper_follows_theme", true)) return
+    // A Theme match theme goes with the wallpaper it was made from (when that is still in the library).
+    generatedWallpaperFor(index)?.let {
+        applyThemeWallpaper(it)
+        return
+    }
     val source = themeWallpaperSourceFor(index)
     if (source == null) {
         // Some palettes have no wallpaper source at all. Keep the user's

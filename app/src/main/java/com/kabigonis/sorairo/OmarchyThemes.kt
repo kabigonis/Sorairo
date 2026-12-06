@@ -74,7 +74,8 @@ object OmarchyThemes {
         val dim = hex("dark_foreground") ?: hex("muted") ?: return null
         val blue = hex("blue") ?: hex("accent") ?: return null
         val green = hex("green") ?: return null
-        val accent = hex("yellow") ?: hex("accent") ?: return null
+        // sorairo_accent is only written by Theme match; every other theme falls through to yellow.
+        val accent = hex("sorairo_accent") ?: hex("yellow") ?: hex("accent") ?: return null
         val sel = hex("selection") ?: hex("selection_background") ?: dim
         val ansiKeys = listOf(
             "background", "red", "green", "yellow", "blue", "magenta", "cyan", "foreground",

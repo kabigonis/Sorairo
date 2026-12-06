@@ -145,6 +145,8 @@ internal fun MainActivity.fetchWallhavenPage(query: String, sorting: String, col
 
 internal fun MainActivity.wallhavenThemeQuery(): String {
     val index = prefs.getInt("theme", 0).coerceIn(0, pals.size - 1)
+    // A theme made from a wallpaper has no keywords; its colors already drive the color filter.
+    if (isGeneratedThemeIndex(index)) return ""
     val name = pal.name
     val id = when {
         index < basePals.size -> ""

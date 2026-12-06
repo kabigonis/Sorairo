@@ -33,7 +33,7 @@ internal const val MAX_BACKUP_BYTES = 3L * 1024 * 1024 * 1024
 internal const val MAX_BACKUP_ENTRIES = 20000
 
 /** Folders under filesDir that belong to the backup. */
-internal val BACKUP_DIRS = listOf("wallpapers", "community-themes", "fetch-logo")
+internal val BACKUP_DIRS = listOf("wallpapers", "community-themes", "generated-themes", "fetch-logo")
 
 /** Never exported: the old content link (the logo is stored as a file) and a transient picker flag. */
 internal val SKIP_PREFS = setOf("logo_uri", "pending_logo_return_style")
