@@ -162,6 +162,15 @@ internal fun MainActivity.createOmarchyActionTray(): View {
         row.addView(hit, LinearLayout.LayoutParams(0, dp(30)))
     }
 
+    // First in the list = the last option to slide out, at the far end from sudo. Never behind sudo: it only
+    // touches Sorairo's own bar, and it must always be possible to unlock again.
+    add(OmarchyGlyph.BAR_LOCK, {
+        if (barLocked()) "Unlock Bar Position & Elements" else "Lock Bar Position & Elements"
+    }) {
+        val on = !barLocked()
+        setBarLocked(on)
+        sorairoToast(this, if (on) "Bar locked" else "Bar unlocked", Toast.LENGTH_SHORT)
+    }
     add(OmarchyGlyph.RECORD, {
         if (ScreenRecordService.recording) "Stop Screen Recording" else "Start Screen Recording"
     }) { toggleScreenRecording() }
@@ -171,14 +180,6 @@ internal fun MainActivity.createOmarchyActionTray(): View {
     add(OmarchyGlyph.COFFEE, {
         if (prefs.getBoolean("tray_stay_awake", false)) "Allow Idle Lock & Screensaver" else "Stay Awake"
     }) { toggleStayAwake() }
-    // Never behind sudo: it only touches Sorairo's own bar, and it must always be possible to unlock again.
-    add(OmarchyGlyph.BAR_LOCK, {
-        if (barLocked()) "Unlock Bar Position & Elements" else "Lock Bar Position & Elements"
-    }) {
-        val on = !barLocked()
-        setBarLocked(on)
-        sorairoToast(this, if (on) "Bar locked" else "Bar unlocked", Toast.LENGTH_SHORT)
-    }
     add(OmarchyGlyph.SUDO, {
         when {
             sudoPasswordless() -> "Disable Passwordless Sudo"
@@ -269,12 +270,13 @@ internal fun MainActivity.refreshOmarchyActionTray(animated: Boolean = true) {
     val reminding = reminderRemainingMs() > 0L
     val sudoOn = sudoActive()
     val visible = mapOf(
+        // Only while the tray is open: unlike the other options it never pins itself to the bar when it is on.
+        OmarchyGlyph.BAR_LOCK to expanded,
         OmarchyGlyph.RECORD to (expanded || recording),
         OmarchyGlyph.HAND to (expanded || reminding),
         OmarchyGlyph.NIGHT_LIGHT to (expanded || night),
         OmarchyGlyph.MUTED_BELL to (expanded || dnd),
         OmarchyGlyph.COFFEE to (expanded || awake),
-        OmarchyGlyph.BAR_LOCK to (expanded || barLocked()),
         OmarchyGlyph.SUDO to true
     )
     items.values.forEachIndexed { index, item ->
