@@ -270,13 +270,14 @@ internal fun MainActivity.anchorDialogToTop(
         val setIme: (Int) -> Unit = { reading ->
             val h = maxOf(reading, imeBottomNow)
             if (h > dp(100)) lastImeHeight = h
-            if (imeFollowing) {
+            if (imeFollowing || fitState.hintActive) {
                 // ignore: the animation callback is driving the position
             } else if ((h == 0) != (imeH == 0) || abs(h - imeH) >= dp(8)) {
                 imeH = h
                 applyFit()
             }
         }
+        fitState.settle = { setIme(readIme()) }
         fitState.applyIme = { h ->
             if (h != imeH) {
                 imeH = h
@@ -307,7 +308,9 @@ internal fun MainActivity.anchorDialogToTop(
                     runningAnimations: MutableList<androidx.core.view.WindowInsetsAnimationCompat>
                 ): WindowInsetsCompat {
                     val fit = refit
-                    if (imeFollowing && fit != null && dialog.isShowing && decor.width > 0 && decor.height > 0) {
+                    if (imeFollowing && !fitState.hintActive && fit != null && dialog.isShowing &&
+                        decor.width > 0 && decor.height > 0
+                    ) {
                         // never lower than the height the popup is already heading for, so it does not step back down
                         imeH = maxOf(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom, imeBottomNow, fitState.imeHint)
                         val ph = if (fitState.hintH > 0) fitState.hintH else decor.height
@@ -323,6 +326,7 @@ internal fun MainActivity.anchorDialogToTop(
                     if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) {
                         imeFollowing = false
                         fitState.imeHint = 0
+                        fitState.hintActive = false
                         setIme(readIme())
                     }
                 }
@@ -347,6 +351,9 @@ private class PopupFitState {
     /** Keyboard height the popup is already heading for (0 = none), set before the keyboard actually starts. */
     var imeHint = 0
     var applyIme: ((Int) -> Unit)? = null
+    /** True from a keyboard hint until the keyboard animation has finished: the glide owns the position meanwhile. */
+    var hintActive = false
+    var settle: (() -> Unit)? = null
 }
 
 private val fitStates = java.util.WeakHashMap<AlertDialog, PopupFitState>()
@@ -371,7 +378,15 @@ internal fun MainActivity.setPopupKeyboardHint(dialog: AlertDialog?, show: Boole
         0
     }
     st.imeHint = h
+    st.hintActive = true
     st.applyIme?.invoke(h)
+    // Safety: if no keyboard animation follows, hand the position back after a moment.
+    dialog?.window?.decorView?.postDelayed({
+        if (st.hintActive) {
+            st.hintActive = false
+            st.settle?.invoke()
+        }
+    }, 900L)
 }
 
 internal fun MainActivity.showCalendarPopup() {
