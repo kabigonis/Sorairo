@@ -313,6 +313,31 @@ internal fun MainActivity.showWorldClockPanel() {
         // the follow view (the add/jump button area) is already laid out at its final spot; shift it so its distance
         // from the box's bottom edge stays constant while the box grows or shrinks, i.e. it rides down/up with the box
         follow?.translationY = (startH - endH).toFloat()
+        // Resizing the window itself every frame is what makes the popup "pop" (the system resizes windows in steps).
+        // So for the length of the animation the window is held at the bigger of the two sizes (it is transparent, so
+        // the extra is invisible) and only the box inside grows or shrinks, pinned to the window's bottom edge.
+        val win = dialog?.window
+        val restore = ArrayList<() -> Unit>()
+        if (win != null) {
+            val wl = win.attributes
+            val bottomPinned = (wl.gravity and Gravity.VERTICAL_GRAVITY_MASK) == Gravity.BOTTOM
+            wl.height = maxOf(startH, endH) + extra
+            win.attributes = wl
+            if (bottomPinned) {
+                var v: View? = root
+                val decorV = win.decorView
+                while (v != null && v !== decorV) {
+                    val flp = v.layoutParams as? FrameLayout.LayoutParams
+                    if (flp != null) {
+                        val old = flp.gravity
+                        flp.gravity = Gravity.BOTTOM or Gravity.START
+                        restore.add { flp.gravity = old }
+                        v.layoutParams = flp
+                    }
+                    v = v.parent as? View
+                }
+            }
+        }
         resizeAnim = ValueAnimator.ofInt(startH, endH).apply {
             duration = 260L
             interpolator = DecelerateInterpolator(1.6f)
@@ -324,6 +349,12 @@ internal fun MainActivity.showWorldClockPanel() {
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     follow?.translationY = 0f
+                    if (win != null) {
+                        for (r in restore) r()
+                        val wl = win.attributes
+                        wl.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                        win.attributes = wl
+                    }
                     rlp.height = ViewGroup.LayoutParams.WRAP_CONTENT
                     root.layoutParams = rlp
                     if (resizeAnim === animation) setPopupHeightHint(dialog, 0)
