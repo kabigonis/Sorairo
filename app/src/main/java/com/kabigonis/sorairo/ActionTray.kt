@@ -36,9 +36,9 @@ private val actionTrayExpanded = WeakHashMap<MainActivity, Boolean>()
 private val actionTrayRows = WeakHashMap<MainActivity, LinearLayout>()
 /**
  * Length (dp) of the free tap zone beside the sudo glyph that opens or folds the tray options: as long as all
- * six option icons side by side (6 x 22 dp), so it is as easy to hit as the options themselves.
+ * seven icons side by side (7 x 22 dp), so it is as easy to hit as the options themselves.
  */
-internal const val TRAY_TAP_ZONE_DP = 132
+internal const val TRAY_TAP_ZONE_DP = 154
 
 private val actionTrayGrowLeft = WeakHashMap<MainActivity, Boolean>()
 
@@ -171,6 +171,14 @@ internal fun MainActivity.createOmarchyActionTray(): View {
     add(OmarchyGlyph.COFFEE, {
         if (prefs.getBoolean("tray_stay_awake", false)) "Allow Idle Lock & Screensaver" else "Stay Awake"
     }) { toggleStayAwake() }
+    // Never behind sudo: it only touches Sorairo's own bar, and it must always be possible to unlock again.
+    add(OmarchyGlyph.BAR_LOCK, {
+        if (barLocked()) "Unlock Bar Position & Elements" else "Lock Bar Position & Elements"
+    }) {
+        val on = !barLocked()
+        setBarLocked(on)
+        sorairoToast(this, if (on) "Bar locked" else "Bar unlocked", Toast.LENGTH_SHORT)
+    }
     add(OmarchyGlyph.SUDO, {
         when {
             sudoPasswordless() -> "Disable Passwordless Sudo"
@@ -266,6 +274,7 @@ internal fun MainActivity.refreshOmarchyActionTray(animated: Boolean = true) {
         OmarchyGlyph.NIGHT_LIGHT to (expanded || night),
         OmarchyGlyph.MUTED_BELL to (expanded || dnd),
         OmarchyGlyph.COFFEE to (expanded || awake),
+        OmarchyGlyph.BAR_LOCK to (expanded || barLocked()),
         OmarchyGlyph.SUDO to true
     )
     items.values.forEachIndexed { index, item ->
@@ -285,6 +294,7 @@ internal fun MainActivity.refreshOmarchyActionTray(animated: Boolean = true) {
             OmarchyGlyph.RECORD -> icon?.active = recording
             OmarchyGlyph.HAND -> icon?.active = reminding
             OmarchyGlyph.SUDO -> icon?.active = sudoOn
+            OmarchyGlyph.BAR_LOCK -> icon?.active = barLocked()
             else -> Unit
         }
     }
