@@ -736,18 +736,13 @@ internal fun MainActivity.showWorldClockPanel() {
         setStatus(status)
     }
 
-    // On the globe screen the search opens and closes with no resize/fade animation at all.
-    fun withoutAnimation(change: () -> Unit) {
+    // Smooth popup resize (the box grows/shrinks gently) WITHOUT the add/jump button's own squash-and-slide animation:
+    // the area holding that button has its layout transition switched off while the box resizes.
+    fun smoothly(change: () -> Unit) {
         val saved = addArea.layoutTransition
         addArea.layoutTransition = null
-        resizeAnim?.cancel()
-        root.layoutParams?.let {
-            it.height = ViewGroup.LayoutParams.WRAP_CONTENT
-            root.layoutParams = it
-        }
-        setPopupHeightHint(dialog, 0)
-        change()
-        addArea.post { addArea.layoutTransition = saved }
+        smoothResize(change)
+        addArea.postDelayed({ addArea.layoutTransition = saved }, 360L)
     }
 
     fun closeSearch() {
@@ -767,7 +762,7 @@ internal fun MainActivity.showWorldClockPanel() {
             addBtn.visibility = View.VISIBLE
             if (globeMode) globeBox.visibility = View.VISIBLE else scroll.visibility = View.VISIBLE
         }
-        withoutAnimation(restore)
+        smoothly(restore)
     }
 
     fun addCity(c: WorldCity) {
@@ -868,8 +863,8 @@ internal fun MainActivity.showWorldClockPanel() {
         hidePick()
         hideAllActions()
         globeMode = on
-        // No resize / sliding animation for the add-or-jump button and the popup box: the swap is instant.
-        withoutAnimation {
+        // the box resizes smoothly; the add-or-jump button itself does not squash or slide
+        smoothly {
             globeBox.visibility = if (on) View.VISIBLE else View.GONE
             scroll.visibility = if (on) View.GONE else View.VISIBLE
             refreshChrome()
@@ -972,7 +967,7 @@ internal fun MainActivity.showWorldClockPanel() {
             if (globeMode) globeBox.visibility = View.GONE else scroll.visibility = View.GONE
             onQueryChanged()
         }
-        withoutAnimation(openSearch)
+        smoothly(openSearch)
         input.requestFocus()
         setPopupKeyboardHint(dialog, true)
         input.postDelayed({ imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT) }, 160L)
