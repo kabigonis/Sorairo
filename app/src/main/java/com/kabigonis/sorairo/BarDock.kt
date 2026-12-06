@@ -110,6 +110,15 @@ internal fun MainActivity.applyBarDock(refresh: Boolean) {
     }
 }
 
+/** Side docks: lifts only the windows (not the bar) by [px] so they sit above the on-screen keyboard. */
+internal fun MainActivity.setBarBodyBottomInset(px: Int) {
+    val d = dockViews[this] ?: return
+    val lp = d.body.layoutParams as? LinearLayout.LayoutParams ?: return
+    if (lp.bottomMargin == px) return
+    lp.bottomMargin = px
+    d.body.layoutParams = lp
+}
+
 /** The view's rectangle on screen with any running animation cleared first, or null if it is not laid out. */
 private fun settledScreenRect(v: View): Rect? {
     v.animate().cancel()

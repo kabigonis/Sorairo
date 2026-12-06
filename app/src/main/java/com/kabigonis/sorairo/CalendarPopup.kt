@@ -48,7 +48,8 @@ internal fun MainActivity.anchorDialogToTop(
     horizontal: Int,
     sideMarginPx: Int = 0,
     panelWidth: Int = 0,
-    anchor: View? = null
+    anchor: View? = null,
+    pinBottomOnSides: Boolean = false
 ) {
     if (dialog == null) return
     val w = dialog.window ?: return
@@ -73,7 +74,7 @@ internal fun MainActivity.anchorDialogToTop(
     val rootRight = rl[0] + root.width
     val rootBottom = rl[1] + root.height
     val margin = dp(8)
-    var imeH = 0
+    var imeH = imeBottomNow
     var slideX = 0f
     var slideY = -dp(10).toFloat()
     var refit: ((Int, Int) -> Unit)? = null
@@ -129,6 +130,35 @@ internal fun MainActivity.anchorDialogToTop(
             place(decor0.measuredWidth, decor0.measuredHeight)
             refit = place
             slideY = dp(10).toFloat()
+        } else if (pinBottomOnSides) {
+            // Left/right bar: sits at the bottom corner of the workspace next to the bar (like the bottom of the terminal
+            // window), so a popup that grows (search list) simply grows upward and the keyboard only lifts it.
+            w.setGravity(Gravity.BOTTOM or Gravity.START)
+            val displayH = if (Build.VERSION.SDK_INT >= 30) {
+                windowManager.maximumWindowMetrics.bounds.height()
+            } else {
+                resources.displayMetrics.heightPixels
+            }
+            val stableBottom = ViewCompat.getRootWindowInsets(root)
+                ?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())?.bottom ?: 0
+            val baseBottom = (displayH - rootBottom) + stableBottom + dp(12)
+            val place = { pw: Int, _: Int ->
+                val x = if (dock == DOCK_LEFT) {
+                    (rect?.right ?: dp(BAR_SIDE_DP)) + gap
+                } else {
+                    (rect?.left ?: (rootRight - dp(BAR_SIDE_DP))) - pw - gap
+                }
+                lp.x = x.coerceIn(margin, maxOf(margin, rootRight - pw - margin))
+                lp.y = maxOf(baseBottom, imeH + margin)
+            }
+            val decor0 = w.decorView
+            val wSpec = if (lp.width > 0) View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY)
+            else View.MeasureSpec.makeMeasureSpec(maxOf(0, root.width - 2 * margin), View.MeasureSpec.AT_MOST)
+            decor0.measure(wSpec, View.MeasureSpec.makeMeasureSpec(maxOf(0, root.height - 2 * margin), View.MeasureSpec.AT_MOST))
+            place(decor0.measuredWidth, decor0.measuredHeight)
+            refit = place
+            slideX = if (dock == DOCK_LEFT) -dp(10).toFloat() else dp(10).toFloat()
+            slideY = 0f
         } else {
             w.setGravity(Gravity.TOP or Gravity.START)
             val place = { pw: Int, ph: Int ->
@@ -235,8 +265,21 @@ internal fun MainActivity.anchorDialogToTop(
         }
         // Keyboard height changes of a few px are measurement noise, not a real change: ignore them (a 1px flicker
         // here re-fitted the popup twice a second and made it shiver). Opening and closing always pass through.
-        val setIme: (Int) -> Unit = { h ->
-            if ((h == 0) != (imeH == 0) || abs(h - imeH) >= dp(8)) {
+        // While the keyboard animates, the popup follows it frame by frame (below); the slower polling must not fight that.
+        var imeFollowing = false
+        val setIme: (Int) -> Unit = { reading ->
+            val h = maxOf(reading, imeBottomNow)
+            if (h > dp(100)) lastImeHeight = h
+            if (imeFollowing || fitState.hintActive) {
+                // ignore: the animation callback is driving the position
+            } else if ((h == 0) != (imeH == 0) || abs(h - imeH) >= dp(8)) {
+                imeH = h
+                applyFit()
+            }
+        }
+        fitState.settle = { setIme(readIme()) }
+        fitState.applyIme = { h ->
+            if (h != imeH) {
                 imeH = h
                 applyFit()
             }
@@ -249,6 +292,46 @@ internal fun MainActivity.anchorDialogToTop(
             }
         }
         decor.postDelayed(poll, 120L)
+        // Move with the keyboard itself instead of trailing it: every animation frame places the popup directly
+        // (no separate glide), so it rises and falls in step with the keyboard.
+        ViewCompat.setWindowInsetsAnimationCallback(
+            decor,
+            object : androidx.core.view.WindowInsetsAnimationCompat.Callback(
+                androidx.core.view.WindowInsetsAnimationCompat.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE
+            ) {
+                override fun onPrepare(animation: androidx.core.view.WindowInsetsAnimationCompat) {
+                    if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) imeFollowing = true
+                }
+
+                override fun onProgress(
+                    insets: WindowInsetsCompat,
+                    runningAnimations: MutableList<androidx.core.view.WindowInsetsAnimationCompat>
+                ): WindowInsetsCompat {
+                    val fit = refit
+                    if (imeFollowing && !fitState.hintActive && fit != null && dialog.isShowing &&
+                        decor.width > 0 && decor.height > 0
+                    ) {
+                        // never lower than the height the popup is already heading for, so it does not step back down
+                        imeH = maxOf(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom, imeBottomNow, fitState.imeHint)
+                        val ph = if (fitState.hintH > 0) fitState.hintH else decor.height
+                        moveAnim?.cancel()
+                        fit(decor.width, ph)
+                        lastTargetY = lp.y
+                        w.attributes = lp
+                    }
+                    return insets
+                }
+
+                override fun onEnd(animation: androidx.core.view.WindowInsetsAnimationCompat) {
+                    if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) {
+                        imeFollowing = false
+                        fitState.imeHint = 0
+                        fitState.hintActive = false
+                        setIme(readIme())
+                    }
+                }
+            }
+        )
         ViewCompat.setOnApplyWindowInsetsListener(decor) { _, insets ->
             // Use the same combined reading as the poll. Reading only the insets here made the two disagree on builds
             // that report 0 to a popup, and they overwrote each other's value (the popup bobbed up and down).
@@ -265,6 +348,12 @@ internal fun MainActivity.anchorDialogToTop(
 private class PopupFitState {
     var hintH = 0
     var refit: (() -> Unit)? = null
+    /** Keyboard height the popup is already heading for (0 = none), set before the keyboard actually starts. */
+    var imeHint = 0
+    var applyIme: ((Int) -> Unit)? = null
+    /** True from a keyboard hint until the keyboard animation has finished: the glide owns the position meanwhile. */
+    var hintActive = false
+    var settle: (() -> Unit)? = null
 }
 
 private val fitStates = java.util.WeakHashMap<AlertDialog, PopupFitState>()
@@ -274,6 +363,13 @@ internal fun setPopupHeightHint(dialog: AlertDialog?, h: Int) {
     val st = fitStates[dialog ?: return] ?: return
     st.hintH = h
     st.refit?.invoke()
+}
+
+/** Kept so callers compile; the popup now follows the keyboard animation itself (no separate hint needed). */
+internal fun MainActivity.setPopupKeyboardHint(dialog: AlertDialog?, show: Boolean) {
+    // Intentionally does nothing now: the popup follows the keyboard's own animation frame by frame (see the
+    // insets animation callback in anchorDialogToTop), exactly like the workspace windows, so it rises and falls
+    // at the keyboard's speed instead of gliding on its own clock.
 }
 
 internal fun MainActivity.showCalendarPopup() {
