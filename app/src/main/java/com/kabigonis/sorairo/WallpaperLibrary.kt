@@ -501,6 +501,15 @@ internal fun MainActivity.buildWallpaperOptionsSection(target: LinearLayout) {
         LinearLayout.LayoutParams(-1, -2))
 }
 
+/**
+ * Every system (home/lock) wallpaper change goes through this single thread, so requests finish in the order they were
+ * made and the last one wins. With a thread pool, a slow earlier change (for example the built-in wallpaper picked on
+ * another theme) could finish after a newer one (the custom wallpaper restored when switching back) and overwrite it.
+ */
+private val systemWallpaperExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+private val systemWallpaperLatest = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+private val systemWallpaperCounter = java.util.concurrent.atomic.AtomicInteger()
+
 internal fun MainActivity.applySystemWallpaper(entry: WallpaperEntry, which: Int, successMessage: String) {
     if (entry.mediaType == "gif" || entry.mediaType == "video") {
         prefs.edit().putString("live_wallpaper_file", entry.file).apply()
@@ -518,7 +527,11 @@ internal fun MainActivity.applySystemWallpaper(entry: WallpaperEntry, which: Int
         }
         return
     }
-    wallpaperExecutor.execute {
+    val ticket = systemWallpaperCounter.incrementAndGet()
+    systemWallpaperLatest[which] = ticket
+    systemWallpaperExecutor.execute {
+        // A newer request for the same screens replaced this one while it waited: skip the heavy decode.
+        if (systemWallpaperLatest[which] != ticket) return@execute
         val result = runCatching {
             val file = File(wallpaperDir(), entry.file)
             val bitmap = BitmapFactory.decodeFile(file.absolutePath)
