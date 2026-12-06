@@ -365,28 +365,11 @@ internal fun setPopupHeightHint(dialog: AlertDialog?, h: Int) {
     st.refit?.invoke()
 }
 
-/**
- * Starts moving the popup out of the keyboard's way *now*, in one glide, instead of waiting for the keyboard to start
- * and then trailing it. Call with [show] = true right before a text field in the popup asks for the keyboard and with
- * false when the keyboard is dismissed.
- */
+/** Kept so callers compile; the popup now follows the keyboard animation itself (no separate hint needed). */
 internal fun MainActivity.setPopupKeyboardHint(dialog: AlertDialog?, show: Boolean) {
-    val st = fitStates[dialog ?: return] ?: return
-    val h = if (show) {
-        if (lastImeHeight > 0) lastImeHeight else (resources.displayMetrics.heightPixels * 0.42f).toInt()
-    } else {
-        0
-    }
-    st.imeHint = h
-    st.hintActive = true
-    st.applyIme?.invoke(h)
-    // Safety: if no keyboard animation follows, hand the position back after a moment.
-    dialog?.window?.decorView?.postDelayed({
-        if (st.hintActive) {
-            st.hintActive = false
-            st.settle?.invoke()
-        }
-    }, 900L)
+    // Intentionally does nothing now: the popup follows the keyboard's own animation frame by frame (see the
+    // insets animation callback in anchorDialogToTop), exactly like the workspace windows, so it rises and falls
+    // at the keyboard's speed instead of gliding on its own clock.
 }
 
 internal fun MainActivity.showCalendarPopup() {
