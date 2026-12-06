@@ -744,10 +744,8 @@ internal fun MainActivity.showWorldClockPanel() {
     // Smooth popup resize (the box grows/shrinks gently) WITHOUT the add/jump button's own squash-and-slide animation:
     // the area holding that button has its layout transition switched off while the box resizes.
     fun smoothly(change: () -> Unit) {
-        val saved = addArea.layoutTransition
         addArea.layoutTransition = null
         smoothResize(addArea, change)
-        addArea.postDelayed({ addArea.layoutTransition = saved }, 360L)
     }
 
     fun closeSearch() {
@@ -1014,7 +1012,8 @@ internal fun MainActivity.showWorldClockPanel() {
     }
 
     // soften later changes (rows added or removed, switching between clocks and globe, search opening)
-    for (vg in listOf<ViewGroup>(cardsBox, addArea)) {
+    // (the add/jump button area is deliberately left out: it must never animate its own bounds)
+    for (vg in listOf<ViewGroup>(cardsBox)) {
         vg.layoutTransition = LayoutTransition().apply {
             enableTransitionType(LayoutTransition.CHANGING)
             setDuration(220L)
