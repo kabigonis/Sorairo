@@ -885,7 +885,8 @@ internal fun MainActivity.wallpaperLibraryAdapter(entries: List<WallpaperEntry>)
             val card = LinearLayout(parent.context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(3), dp(3), dp(3), dp(3))
-                layoutParams = RecyclerView.LayoutParams(-1, dp(140)).apply {
+                // 136 + 2 + 2 margin = the 140 dp row the grid reserves, so the highlight border is never clipped
+                layoutParams = RecyclerView.LayoutParams(-1, dp(136)).apply {
                     setMargins(dp(2), dp(2), dp(2), dp(2))
                 }
             }
