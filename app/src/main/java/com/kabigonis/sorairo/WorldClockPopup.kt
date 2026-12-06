@@ -767,7 +767,7 @@ internal fun MainActivity.showWorldClockPanel() {
             addBtn.visibility = View.VISIBLE
             if (globeMode) globeBox.visibility = View.VISIBLE else scroll.visibility = View.VISIBLE
         }
-        if (globeMode) withoutAnimation(restore) else smoothResize(restore)
+        withoutAnimation(restore)
     }
 
     fun addCity(c: WorldCity) {
@@ -868,7 +868,8 @@ internal fun MainActivity.showWorldClockPanel() {
         hidePick()
         hideAllActions()
         globeMode = on
-        smoothResize {
+        // No resize / sliding animation for the add-or-jump button and the popup box: the swap is instant.
+        withoutAnimation {
             globeBox.visibility = if (on) View.VISIBLE else View.GONE
             scroll.visibility = if (on) View.GONE else View.VISIBLE
             refreshChrome()
@@ -971,7 +972,7 @@ internal fun MainActivity.showWorldClockPanel() {
             if (globeMode) globeBox.visibility = View.GONE else scroll.visibility = View.GONE
             onQueryChanged()
         }
-        if (globeMode) withoutAnimation(openSearch) else smoothResize(openSearch)
+        withoutAnimation(openSearch)
         input.requestFocus()
         setPopupKeyboardHint(dialog, true)
         input.postDelayed({ imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT) }, 160L)
