@@ -35,10 +35,10 @@ internal fun MainActivity.showSpeedTest() {
         orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
     }
-    fun gauge(label: String) = SpeedGaugeView(this, label, p.cDim and 0x00FFFFFF or (0x55 shl 24), p.cBlue, p.cFg, p.cDim, font)
+    fun gauge(label: String) = SpeedGaugeView(this, label, p.cFg, p.cGreen, p.cFg, p.cDim, font)
     val downG = gauge("DOWNLOAD")
     val upG = gauge("UPLOAD")
-    val gw = dp(if (wide) 240 else 210)
+    val gw = dp(if (wide) 280 else 230)
     gauges.addView(downG, LinearLayout.LayoutParams(gw, -2))
     gauges.addView(upG, LinearLayout.LayoutParams(gw, -2).apply {
         if (wide) marginStart = dp(16) else topMargin = dp(4)
