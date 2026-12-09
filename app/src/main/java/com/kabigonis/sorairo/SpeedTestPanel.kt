@@ -68,7 +68,7 @@ internal fun MainActivity.showSpeedTest() {
     }
 
     val listener = object : SpeedTestListener {
-        private fun ui(block: () -> Unit) = handler.post { if (dialog?.isShowing == true) block() }
+        private fun ui(block: () -> Unit) { handler.post { if (dialog?.isShowing == true) block() } }
         override fun onPing(ms: Long) = ui { status.text = "Ping $ms ms" }
         override fun onPhase(phase: SpeedPhase) = ui {
             if (phase == SpeedPhase.DOWNLOAD) downG.setSpeed(0.0) else upG.setSpeed(0.0)
