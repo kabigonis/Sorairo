@@ -785,6 +785,7 @@ internal fun MainActivity.fillWallpaperSettings() {
     addTab("theme", "theme")
     addTab("library", "library")
     addTab("online", "online")
+    addTab("match", "match")
     addTab("settings", "settings")
     tabRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
     tabRow.addView(txt(11f, p.cAccent, "+ add from device").apply {
@@ -808,6 +809,7 @@ internal fun MainActivity.fillWallpaperSettings() {
     when (wallpaperTab) {
         "theme" -> innerContent.addView(buildThemeWallpaperSection())
         "online" -> innerContent.addView(buildWallhavenSection())
+        "match" -> innerContent.addView(buildThemeMatchSection())
         "settings" -> buildWallpaperOptionsSection(innerContent)
         else -> buildWallpaperLibrary(innerContent)
     }
