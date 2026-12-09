@@ -204,6 +204,18 @@ internal fun MainActivity.showNetworkPanel() {
     titles.addView(title)
     titles.addView(subtitle)
     head.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+    // speed test
+    val speedo = SpeedoIconView(this, p.cFg).apply {
+        setOnClickListener {
+            if (!isWifiOn()) {
+                sorairoToast(this@showNetworkPanel, "Turn Wi-Fi on first", Toast.LENGTH_SHORT)
+            } else {
+                dialog?.dismiss()
+                showSpeedTest()
+            }
+        }
+    }
+    head.addView(speedo, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(14) })
     // Wi-Fi switch: shows the real radio state; tapping opens Android's own Wi-Fi panel
     val wifiSwitch = SwitchBoxView(this, p.cFg, p.cDim).apply {
         set(isWifiOn(), false)
@@ -363,6 +375,7 @@ internal fun MainActivity.showNetworkPanel() {
         val st = netState()
         val wifiOn = isWifiOn()
         wifiSwitch.set(wifiOn, true)
+        speedo.alpha = if (wifiOn) 1f else 0.35f
         icon.set(st.connected, st.arcs)
         title.text = if (!wifiOn) "Wi-Fi off" else st.ssid ?: if (st.onWifi) "Wi-Fi" else if (st.connected) "Network" else "Not connected"
         subtitle.text = when {
