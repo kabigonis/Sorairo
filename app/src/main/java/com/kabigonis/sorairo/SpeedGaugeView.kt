@@ -12,7 +12,7 @@ import android.view.View
 import kotlin.math.cos
 import kotlin.math.sin
 
-private fun withAlpha(color: Int, a: Int) = (color and 0x00FFFFFF) or (a shl 24)
+private fun gaugeAlpha(color: Int, a: Int) = (color and 0x00FFFFFF) or (a shl 24)
 
 /**
  * Omarchy-style arc gauge: pale thin track, ticks on the INSIDE of the track, a short mint
@@ -30,15 +30,15 @@ class SpeedGaugeView(
 ) : View(context) {
     private var shown = 0.0
     private var animator: ValueAnimator? = null
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = withAlpha(cTrack, 0x88) }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = gaugeAlpha(cTrack, 0x88) }
     private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = cArc }
-    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = withAlpha(cArc, 0x40) }
-    private val tickLong = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = withAlpha(cTrack, 0xE0) }
-    private val tickShort = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = withAlpha(cTrack, 0x50) }
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = gaugeAlpha(cArc, 0x40) }
+    private val tickLong = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = gaugeAlpha(cTrack, 0xE0) }
+    private val tickShort = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = gaugeAlpha(cTrack, 0x50) }
     private val needle = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cText; textAlign = Paint.Align.CENTER; typeface = Typeface.create(face, Typeface.BOLD) }
-    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(cText, 0xB0); textAlign = Paint.Align.CENTER; typeface = face }
-    private val cap = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(cText, 0xCC); textAlign = Paint.Align.CENTER; typeface = Typeface.create(face, Typeface.BOLD); letterSpacing = 0.2f }
+    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = gaugeAlpha(cText, 0xB0); textAlign = Paint.Align.CENTER; typeface = face }
+    private val cap = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = gaugeAlpha(cText, 0xCC); textAlign = Paint.Align.CENTER; typeface = Typeface.create(face, Typeface.BOLD); letterSpacing = 0.2f }
     private val rect = RectF()
 
     /** Moves the needle and number to [mbps] with a short animation. */
@@ -113,7 +113,7 @@ class SpeedGaugeView(
         val x2 = cx + (n2 * cos(na)).toFloat()
         val y2 = cy + (n2 * sin(na)).toFloat()
         needle.strokeWidth = u * 0.9f
-        needle.shader = LinearGradient(x1, y1, x2, y2, withAlpha(cText, 0x10), cText, Shader.TileMode.CLAMP)
+        needle.shader = LinearGradient(x1, y1, x2, y2, gaugeAlpha(cText, 0x10), cText, Shader.TileMode.CLAMP)
         canvas.drawLine(x1, y1, x2, y2, needle)
 
         big.textSize = size * 0.09f
