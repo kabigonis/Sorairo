@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.net.ConnectivityManager
+import android.net.wifi.WifiManager
 import android.net.TrafficStats
 import android.os.SystemClock
 import android.provider.Settings
@@ -45,6 +48,30 @@ internal fun MainActivity.wifiBandLabel(onWifi: Boolean): String? {
         bandForFrequencyMhz(wm.connectionInfo.frequency)
     } catch (_: Exception) {
         null
+    }
+}
+
+/** Real Wi-Fi radio state. */
+@Suppress("DEPRECATION")
+internal fun MainActivity.isWifiOn(): Boolean = try {
+    (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).isWifiEnabled
+} catch (_: Exception) {
+    false
+}
+
+/**
+ * Android blocks normal apps from switching Wi-Fi (WifiManager.setWifiEnabled is ignored since API 29),
+ * so the switch opens the system Internet panel, which has the real toggle.
+ */
+internal fun MainActivity.openWifiToggle() {
+    try {
+        startActivity(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+    } catch (_: Exception) {
+        try {
+            startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+        } catch (_: Exception) {
+            sorairoToast(this, "Couldn't open Wi-Fi settings", Toast.LENGTH_SHORT)
+        }
     }
 }
 
@@ -176,7 +203,13 @@ internal fun MainActivity.showNetworkPanel() {
     val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     titles.addView(title)
     titles.addView(subtitle)
-    head.addView(titles)
+    head.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+    // Wi-Fi switch: shows the real radio state; tapping opens Android's own Wi-Fi panel
+    val wifiSwitch = SwitchBoxView(this, p.cFg, p.cDim).apply {
+        set(isWifiOn(), false)
+        setOnClickListener { openWifiToggle() }
+    }
+    head.addView(wifiSwitch, LinearLayout.LayoutParams(dp(46), dp(24)))
     root.addView(head)
     root.addView(View(this).apply { setBackgroundColor(p.cDim and 0x00FFFFFF or (0x44 shl 24)) },
         LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(14); bottomMargin = dp(12) })
@@ -328,9 +361,12 @@ internal fun MainActivity.showNetworkPanel() {
 
     fun render() {
         val st = netState()
+        val wifiOn = isWifiOn()
+        wifiSwitch.set(wifiOn, true)
         icon.set(st.connected, st.arcs)
-        title.text = st.ssid ?: if (st.onWifi) "Wi-Fi" else if (st.connected) "Network" else "Not connected"
+        title.text = if (!wifiOn) "Wi-Fi off" else st.ssid ?: if (st.onWifi) "Wi-Fi" else if (st.connected) "Network" else "Not connected"
         subtitle.text = when {
+            !wifiOn -> "NO CARRIER"
             !st.connected -> "NO CARRIER"
             downBps + upBps > 2048L -> "HANDLING PACKETS"
             else -> "WIRING BITS"
@@ -357,6 +393,10 @@ internal fun MainActivity.showNetworkPanel() {
             gwV.text = "--"
         }
         bandV.text = "WI-FI BAND: " + (wifiBandLabel(st.onWifi)?.uppercase() ?: "--")
+        if (!wifiOn) {
+            for (v in listOf(pingV, rxV, downV, ipV, lossV, txV, upV, gwV)) v.text = "--"
+            bandV.text = "WI-FI BAND: --"
+        }
         styleDns(currentDnsProvider())
         hint.text = when {
             !hasSecureSettings() -> "set up one-tap DNS switching (adb) ›"
@@ -389,9 +429,20 @@ internal fun MainActivity.showNetworkPanel() {
             }
         }
     }
+    // follow the Wi-Fi radio live (e.g. toggled in Android's panel); registered only while this panel is open
+    val wifiReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            if (dialog?.isShowing == true) render()
+        }
+    }
     dialog = showBarDialog(BarKind.WIFI, root, 460) {
         running.set(false)
         handler.removeCallbacks(tick)
+        try {
+            unregisterReceiver(wifiReceiver)
+        } catch (_: Exception) {
+        }
     }
+    registerReceiver(wifiReceiver, IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION))
     handler.postDelayed(tick, 1000)
 }
