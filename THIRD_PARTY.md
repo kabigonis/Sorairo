@@ -55,6 +55,37 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## Aether
+
+The palette engine in `app/src/main/java/com/kabigonis/sorairo/palette/` is a Kotlin port of the
+color-extraction engine of Aether, https://github.com/omacom/aether (the Go packages
+`internal/extraction` and `internal/color`): OKLab median-cut quantization, background/foreground
+and ANSI slot assignment, the chromatic and monochrome paths, and the 23 extraction modes. Each
+ported file names the Aether source file it comes from. Only code was ported; no Aether assets
+(logos, icons, images) are used.
+
+MIT License
+
+Copyright (c) 2026 omacom
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## Wallpapers
 
 Wallpaper images from community and Omarchy themes are downloaded when a theme is installed or applied, subject to the wallpaper download network setting. Downloaded images stay on the device and are not bundled with or committed to the app. The images remain the property of their respective authors, and credits are shown in the wallpaper page.
