@@ -36,6 +36,18 @@ internal fun tcpPingMs(host: String, port: Int, timeoutMs: Int): Long {
     }
 }
 
+/** Band of the current Wi-Fi link, or null when not on Wi-Fi or Android doesn't report a frequency. */
+@Suppress("DEPRECATION")
+internal fun MainActivity.wifiBandLabel(onWifi: Boolean): String? {
+    if (!onWifi) return null
+    return try {
+        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+        bandForFrequencyMhz(wm.connectionInfo.frequency)
+    } catch (_: Exception) {
+        null
+    }
+}
+
 internal fun MainActivity.hasSecureSettings(): Boolean = canSetBatterySaver()
 
 /** Writes Android's Private DNS setting. Needs the optional WRITE_SECURE_SETTINGS grant. */
@@ -198,6 +210,12 @@ internal fun MainActivity.showNetworkPanel() {
     root.addView(View(this).apply { setBackgroundColor(p.cDim and 0x00FFFFFF or (0x44 shl 24)) },
         LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(12); bottomMargin = dp(12) })
 
+    // Wi-Fi band, read from the real link frequency (no band switch: Android doesn't let apps set it)
+    val bandV = txt(10f, p.cDim, "WI-FI BAND: --")
+    root.addView(bandV)
+    root.addView(View(this).apply { setBackgroundColor(p.cDim and 0x00FFFFFF or (0x44 shl 24)) },
+        LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(12); bottomMargin = dp(12) })
+
     // DNS provider (max 4: DHCP, Cloudflare, Google, Custom)
     root.addView(txt(10f, p.cDim, "DNS PROVIDER"))
     val dnsButtons = ArrayList<ChoiceButton>()
@@ -338,6 +356,7 @@ internal fun MainActivity.showNetworkPanel() {
             ipV.text = "--"
             gwV.text = "--"
         }
+        bandV.text = "WI-FI BAND: " + (wifiBandLabel(st.onWifi)?.uppercase() ?: "--")
         styleDns(currentDnsProvider())
         hint.text = when {
             !hasSecureSettings() -> "set up one-tap DNS switching (adb) ›"
