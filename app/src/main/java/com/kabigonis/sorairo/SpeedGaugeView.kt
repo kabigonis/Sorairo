@@ -10,7 +10,7 @@ import android.view.View
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Omarchy-style arc gauge: ~270 degree arc, ticks, animated sweep, big value, unit and label. */
+/** Omarchy-style arc gauge: thin 270 degree arc, light ticks, glowing sweep, needle, big value, unit and label. */
 class SpeedGaugeView(
     context: Context,
     private val label: String,
@@ -25,10 +25,16 @@ class SpeedGaugeView(
     private val density = resources.displayMetrics.density
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = cTrack }
     private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = cArc }
-    private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = cDim }
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = (cArc and 0x00FFFFFF) or (0x30 shl 24)
+    }
+    private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = (cDim and 0x00FFFFFF) or (0x99 shl 24) }
     private val needle = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = cArc }
     private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cText; textAlign = Paint.Align.CENTER; typeface = Typeface.create(face, Typeface.BOLD) }
     private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cDim; textAlign = Paint.Align.CENTER; typeface = face }
+    private val cap = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cDim; textAlign = Paint.Align.CENTER; typeface = face; letterSpacing = 0.25f }
     private val rect = RectF()
 
     /** Moves the needle and number to [mbps] with a short animation. */
@@ -58,32 +64,34 @@ class SpeedGaugeView(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        setMeasuredDimension(w, (w * 0.92f).toInt())
+        setMeasuredDimension(w, (w * 0.95f).toInt())
     }
 
     override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val size = minOf(w, height / 0.92f)
-        val cx = w / 2f
-        val stroke = size * 0.022f
-        val r = size * 0.42f
-        val cy = r + stroke * 3
-        track.strokeWidth = stroke * 0.6f
-        arc.strokeWidth = stroke
+        val size = width.toFloat()
+        val cx = size / 2f
+        val cy = size * 0.5f
+        val r = size * 0.36f
+        val stroke = size * 0.014f
+        track.strokeWidth = stroke
+        arc.strokeWidth = stroke * 1.6f
+        glow.strokeWidth = stroke * 5f
         tick.strokeWidth = maxOf(1f, density)
-        needle.strokeWidth = stroke * 0.8f
+        needle.strokeWidth = stroke * 1.6f
         rect.set(cx - r, cy - r, cx + r, cy + r)
         canvas.drawArc(rect, GAUGE_START_DEG, GAUGE_SWEEP_DEG, false, track)
         val sweep = gaugeSweepDeg(shown)
-        if (sweep > 0.5f) canvas.drawArc(rect, GAUGE_START_DEG, sweep, false, arc)
+        if (sweep > 0.5f) {
+            canvas.drawArc(rect, GAUGE_START_DEG, sweep, false, glow)
+            canvas.drawArc(rect, GAUGE_START_DEG, sweep, false, arc)
+        }
 
-        // tick marks just outside the arc, every 5th one longer
-        val n = 40
+        // light tick marks just outside the arc, every 6th one longer
+        val n = 36
         for (i in 0..n) {
             val a = Math.toRadians((GAUGE_START_DEG + GAUGE_SWEEP_DEG * i / n).toDouble())
-            val long = i % 5 == 0
-            val r1 = r + stroke * 2.2f
-            val r2 = r1 + if (long) stroke * 2.6f else stroke * 1.4f
+            val r1 = r * 1.12f
+            val r2 = r1 + if (i % 6 == 0) r * 0.07f else r * 0.035f
             canvas.drawLine(
                 cx + (r1 * cos(a)).toFloat(), cy + (r1 * sin(a)).toFloat(),
                 cx + (r2 * cos(a)).toFloat(), cy + (r2 * sin(a)).toFloat(), tick
@@ -92,18 +100,20 @@ class SpeedGaugeView(
 
         // needle: a short line inside the arc pointing at the current value
         val na = Math.toRadians((GAUGE_START_DEG + sweep).toDouble())
-        val n1 = r * 0.62f
-        val n2 = r * 0.88f
+        val n1 = r * 0.55f
+        val n2 = r * 0.82f
         canvas.drawLine(
             cx + (n1 * cos(na)).toFloat(), cy + (n1 * sin(na)).toFloat(),
             cx + (n2 * cos(na)).toFloat(), cy + (n2 * sin(na)).toFloat(), needle
         )
 
-        big.textSize = size * 0.14f
-        small.textSize = size * 0.058f
+        big.textSize = size * 0.13f
+        small.textSize = size * 0.05f
+        cap.textSize = size * 0.05f
         canvas.drawText(formatMbps(shown), cx, cy + big.textSize * 0.35f, big)
-        canvas.drawText("Mbps", cx, cy + big.textSize * 0.35f + small.textSize * 1.5f, small)
-        canvas.drawText(label, cx, cy + r + stroke * 3f + small.textSize * 1.2f, small)
+        canvas.drawText("Mbps", cx, cy + big.textSize * 0.35f + small.textSize * 1.6f, small)
+        // the arc ends sit at 45 degrees below horizontal, so the label goes under them
+        canvas.drawText(label, cx, cy + r * 0.707f + size * 0.13f, cap)
     }
 }
 

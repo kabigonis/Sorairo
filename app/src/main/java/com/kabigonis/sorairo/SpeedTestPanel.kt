@@ -3,27 +3,30 @@ package com.kabigonis.sorairo
 import android.content.Context
 import android.net.ConnectivityManager
 import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 
-/** Built-in speed test: DOWNLOAD and UPLOAD gauges, ping, Start/Stop. Opened from the Wi-Fi panel or `speedtest`. */
+/**
+ * Built-in speed test: frameless DOWNLOAD and UPLOAD gauges over the dimmed screen. It starts
+ * as soon as it opens. Tap the gauges to stop, tap again to rerun; tap outside to close.
+ */
 internal fun MainActivity.showSpeedTest() {
     val p = pal
     var dialog: AlertDialog? = null
     var test: SpeedTest? = null
     var armedMetered = false
+    var pingText = ""
 
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(20), dp(18), dp(20), dp(16))
-        background = box(p.cBg or (0xFF shl 24), p.cBlue)
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(dp(8), dp(8), dp(8), dp(8))
     }
     val st = netState()
     val name = txt(12f, p.cDim, (st.ssid ?: if (st.onWifi) "Wi-Fi" else if (st.connected) "Network" else "Offline").uppercase()).apply {
         gravity = Gravity.CENTER
+        letterSpacing = 0.2f
     }
     root.addView(name, LinearLayout.LayoutParams(-1, -2))
 
@@ -35,23 +38,15 @@ internal fun MainActivity.showSpeedTest() {
     fun gauge(label: String) = SpeedGaugeView(this, label, p.cDim and 0x00FFFFFF or (0x55 shl 24), p.cBlue, p.cFg, p.cDim, font)
     val downG = gauge("DOWNLOAD")
     val upG = gauge("UPLOAD")
-    if (wide) {
-        gauges.addView(downG, LinearLayout.LayoutParams(0, -2, 1f))
-        gauges.addView(upG, LinearLayout.LayoutParams(0, -2, 1f))
-    } else {
-        gauges.addView(downG, LinearLayout.LayoutParams(dp(220), -2))
-        gauges.addView(upG, LinearLayout.LayoutParams(dp(220), -2).apply { topMargin = dp(8) })
-    }
-    root.addView(gauges, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+    val gw = dp(if (wide) 240 else 210)
+    gauges.addView(downG, LinearLayout.LayoutParams(gw, -2))
+    gauges.addView(upG, LinearLayout.LayoutParams(gw, -2).apply {
+        if (wide) marginStart = dp(16) else topMargin = dp(4)
+    })
+    root.addView(gauges, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
 
-    val status = txt(11f, p.cDim, "Ready").apply { gravity = Gravity.CENTER }
-    root.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
-    val button: TextView = txt(13f, p.cFg, "START").apply {
-        gravity = Gravity.CENTER
-        setPadding(dp(14), dp(10), dp(14), dp(10))
-        background = box(android.graphics.Color.TRANSPARENT, p.cDim)
-    }
-    root.addView(button, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+    val status = txt(11f, p.cDim, "").apply { gravity = Gravity.CENTER }
+    root.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
 
     fun keepAwake(on: Boolean) {
         val w = dialog?.window ?: return
@@ -62,14 +57,15 @@ internal fun MainActivity.showSpeedTest() {
     fun idle(text: String, color: Int = p.cDim) {
         keepAwake(false)
         test = null
-        button.text = "START"
         status.text = text
         status.setTextColor(color)
     }
 
     val listener = object : SpeedTestListener {
-        private fun ui(block: () -> Unit) { handler.post { if (dialog?.isShowing == true) block() } }
-        override fun onPing(ms: Long) = ui { status.text = "Ping $ms ms" }
+        private fun ui(block: () -> Unit) {
+            handler.post { if (dialog?.isShowing == true) block() }
+        }
+        override fun onPing(ms: Long) = ui { pingText = ms.toString(); status.text = "Ping $ms ms" }
         override fun onPhase(phase: SpeedPhase) = ui {
             if (phase == SpeedPhase.DOWNLOAD) downG.setSpeed(0.0) else upG.setSpeed(0.0)
         }
@@ -80,10 +76,9 @@ internal fun MainActivity.showSpeedTest() {
             if (phase == SpeedPhase.DOWNLOAD) downG.setSpeed(mbps) else upG.setSpeed(mbps)
         }
         override fun onFinished() = ui {
-            val ping = status.text.toString().removePrefix("Ping ")
-            idle("Done  ·  ping $ping")
+            idle(if (pingText.isNotEmpty()) "Ping $pingText ms  ·  tap to run again" else "Tap to run again")
         }
-        override fun onError(message: String) = ui { idle(message, p.cAccent) }
+        override fun onError(message: String) = ui { idle("$message  ·  tap to retry", p.cAccent) }
     }
 
     fun begin() {
@@ -95,25 +90,25 @@ internal fun MainActivity.showSpeedTest() {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         if (cm.isActiveNetworkMetered && !armedMetered) {
             armedMetered = true
-            status.text = "Metered connection: uses up to 150 MB. Tap again to run."
+            status.text = "Metered connection: uses up to 150 MB. Tap to run."
             status.setTextColor(p.cAccent)
             return
         }
         armedMetered = false
+        pingText = ""
         downG.setSpeed(0.0, false)
         upG.setSpeed(0.0, false)
         status.setTextColor(p.cDim)
         status.text = "Pinging..."
-        button.text = "STOP"
         keepAwake(true)
         test = SpeedTest(listener).also { it.start() }
     }
 
-    button.setOnClickListener {
+    root.setOnClickListener {
         val running = test
         if (running != null) {
             running.cancel()
-            idle("Stopped")
+            idle("Stopped  ·  tap to run again")
         } else {
             begin()
         }
@@ -127,9 +122,12 @@ internal fun MainActivity.showSpeedTest() {
         }
         show()
         window?.setBackgroundDrawableResource(android.R.color.transparent)
-        window?.setLayout(minOf(resources.displayMetrics.widthPixels - dp(24), dp(if (wide) 640 else 340)), -2)
+        window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window?.setDimAmount(0.75f)
+        window?.setLayout(minOf(resources.displayMetrics.widthPixels - dp(24), dp(if (wide) 560 else 340)), -2)
     }
     root.alpha = 0f
     root.translationY = -dp(8).toFloat()
     root.animate().alpha(1f).translationY(0f).setDuration(170).start()
+    begin()
 }
