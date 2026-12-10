@@ -29,7 +29,7 @@ internal fun MainActivity.updateBottomWindowRuntime() {
         stopPlayerCallbacks()
         updateMonitorSummary(curWs)
         monitorLastSummaryT = SystemClock.elapsedRealtime()
-        monitorGraphs.forEach { it?.setColors(pal.cDim, pal.cBlue, pal.cAnsi[5]) }
+        monitorGraphs.forEach { it?.setColors(pal.cDim, pal.cBlue, pal.cGreen) }
     } else {
         updatePlayerWindow(curWs)
         startPlayerCallbacks()
@@ -319,7 +319,7 @@ internal fun MainActivity.buildBottomWindow(ws: Int): LinearLayout {
     bottomMonitorColumns[ws] = monitorColumn
 
     val graph = NetGraphView(this, sharedNetHistory).also {
-        it.setColors(p.cDim, p.cBlue, p.cAnsi[5])
+        it.setColors(p.cDim, p.cBlue, p.cGreen)
     }
     monitorGraphs[ws] = graph
     monitorColumn.addView(graph, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -379,7 +379,7 @@ internal fun MainActivity.updateBottomWindowDisplay(ws: Int, animate: Boolean) {
             if (ws == curWs && activityResumed) startPlayerCallbacks()
         } else {
             updateMonitorSummary(ws)
-            monitorGraphs[ws]?.setColors(pal.cDim, pal.cBlue, pal.cAnsi[5])
+            monitorGraphs[ws]?.setColors(pal.cDim, pal.cBlue, pal.cGreen)
         }
         win.alpha = 1f
         win.requestLayout()
