@@ -25,7 +25,9 @@ class NetGraphHistory {
         private set
     var head = 0
         private set
-    var peak = 1024f
+    var downPeak = 1024f
+        private set
+    var upPeak = 1024f
         private set
     var lastPushT = 0L
         private set
@@ -42,13 +44,8 @@ class NetGraphHistory {
         head = (head + 1) % size
         if (count < size) count++
         lastPushT = now
-
-        var m = 0f
-        for (i in 0 until count) {
-            if (down[i] > m) m = down[i]
-            if (up[i] > m) m = up[i]
-        }
-        peak = maxOf(m, 1024f, peak * 0.97f)
+        downPeak = max(downPeak * 0.97f, max(1024f, lastDown))
+        upPeak = max(upPeak * 0.97f, max(1024f, lastUp))
     }
 }
 
@@ -56,106 +53,99 @@ class NetGraphView(
     context: Context,
     private val history: NetGraphHistory
 ) : View(context) {
-    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1f
-    }
-    private val downPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 3f
-        strokeJoin = Paint.Join.ROUND
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val upPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2.5f
-        strokeJoin = Paint.Join.ROUND
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val path = Path()
-    private val fillPath = Path()
-    private var downColor = Color.WHITE
+    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private var downColor = Color.CYAN
+    private var upColor = Color.MAGENTA
+    private val density = resources.displayMetrics.density
 
     fun setColors(grid: Int, d: Int, u: Int) {
-        gridPaint.color = grid
-        downPaint.color = d
-        upPaint.color = u
         downColor = d
-        updateShader()
+        upColor = u
         invalidate()
     }
 
-    private fun updateShader() {
-        val h = height.toFloat()
-        if (h <= 0f) return
-        val base = downColor and 0x00FFFFFF
-        fillPaint.shader = LinearGradient(
-            0f, 0f, 0f, h,
-            base or (0x66 shl 24), base,
-            Shader.TileMode.CLAMP
-        )
-    }
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        (color and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        updateShader()
-    }
-
-    /** Builds a smooth curve; the right end glides from the previous sample to the newest one. */
-    private fun buildPath(p: Path, data: FloatArray, w: Float, h: Float, frac: Float): Float {
+    /** Sample oldest-to-newest history; phase advances the trace left between real samples. */
+    private fun sample(data: FloatArray, xFraction: Float, phase: Float): Float {
+        if (history.count == 0) return 0f
         val n = history.count
-        val size = history.size
-        val step = w / (size - 2f)
-        val start = (history.head - n + size) % size
-        val peak = history.peak
-        p.reset()
-        var px = 0f
-        var py = 0f
-        var firstX = 0f
-        for (k in 0 until n - 1) {
-            val x = w - step * ((n - 2 - k) + frac)
-            val y = h - 3f - (data[(start + k) % size] / peak) * (h - 8f)
-            if (k == 0) {
-                p.moveTo(x, y)
-                firstX = x
-            } else {
-                p.quadTo(px, py, (px + x) / 2f, (py + y) / 2f)
-            }
-            px = x
-            py = y
-        }
-        val prev = data[(start + n - 2) % size]
-        val last = data[(start + n - 1) % size]
-        val ty = h - 3f - ((prev + (last - prev) * frac) / peak) * (h - 8f)
-        p.quadTo(px, py, (px + w) / 2f, (py + ty) / 2f)
-        p.lineTo(w, ty)
-        return firstX
+        val start = (history.head - n + history.size) % history.size
+        val position = (xFraction * (n - 1) + phase).coerceIn(0f, (n - 1).toFloat())
+        val index = position.toInt()
+        val next = min(n - 1, index + 1)
+        val a = data[(start + index) % history.size]
+        val b = data[(start + next) % history.size]
+        val f = position - index
+        return a + (b - a) * f
     }
 
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        for (i in 1..3) {
-            val y = h * i / 4f
-            c.drawLine(0f, y, w, y, gridPaint)
+    private fun drawBand(
+        canvas: Canvas,
+        top: Float,
+        bandHeight: Float,
+        data: FloatArray,
+        peak: Float,
+        color: Int,
+        phase: Float,
+        dotStep: Float
+    ) {
+        val left = paddingLeft.toFloat()
+        val right = (width - paddingRight).toFloat()
+        val availableWidth = right - left
+        if (availableWidth <= 0f || bandHeight <= 0f) return
+        val baseY = top + bandHeight - dotStep * 1.5f
+        val amplitude = bandHeight * 0.78f
+        val columns = (availableWidth / dotStep).toInt().coerceAtLeast(1)
+        val rows = (bandHeight / dotStep).toInt().coerceAtLeast(1)
+
+        // The panel background remains Sorairo's theme colour; only the graph is dotted.
+        gridPaint.color = withAlpha(color, 48)
+        for (row in 0..rows) {
+            val y = top + row * dotStep
+            for (col in 0..columns) {
+                val x = left + col * dotStep
+                canvas.drawCircle(x, y, max(0.65f, dotStep * 0.105f), gridPaint)
+            }
         }
-        if (history.count >= 2) {
-            val frac = ((SystemClock.elapsedRealtime() - history.lastPushT) / 1000f).coerceIn(0f, 1f)
-            val firstX = buildPath(path, history.down, w, h, frac)
-            fillPath.set(path)
-            fillPath.lineTo(w, h)
-            fillPath.lineTo(firstX, h)
-            fillPath.close()
-            c.drawPath(fillPath, fillPaint)
-            c.drawPath(path, downPaint)
-            buildPath(path, history.up, w, h, frac)
-            c.drawPath(path, upPaint)
+
+        if (history.count < 2) return
+        val maxValue = peak.coerceAtLeast(1f)
+        wavePaint.color = color
+        for (col in 0..columns) {
+            val xFraction = col.toFloat() / columns
+            val value = sample(data, xFraction, phase)
+            val normalized = (value / maxValue).coerceIn(0f, 1f)
+            val curveY = baseY - normalized * amplitude
+            for (row in 0..rows) {
+                val y = top + row * dotStep
+                val distance = abs(y - curveY)
+                if (distance <= dotStep * 1.55f) {
+                    val radius = if (distance <= dotStep * 0.52f) dotStep * 0.31f else dotStep * 0.22f
+                    val alpha = if (distance <= dotStep * 0.52f) 245 else 155
+                    wavePaint.alpha = alpha
+                    canvas.drawCircle(left + col * dotStep, y, radius, wavePaint)
+                }
+            }
         }
-        postInvalidateOnAnimation()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width - paddingLeft - paddingRight
+        val h = height - paddingTop - paddingBottom
+        if (w <= 0 || h <= 0) return
+        val gap = 7f * density
+        val bandHeight = (h - gap) / 2f
+        val dotStep = (5.2f * density).coerceAtLeast(3.2f)
+        val phase = if (history.lastPushT == 0L) 0f
+            else ((SystemClock.elapsedRealtime() - history.lastPushT) / 1000f).coerceIn(0f, 0.999f)
+        drawBand(canvas, paddingTop.toFloat(), bandHeight, history.down,
+            history.downPeak, downColor, phase, dotStep)
+        drawBand(canvas, paddingTop + bandHeight + gap, bandHeight, history.up,
+            history.upPeak, upColor, phase, dotStep)
+        postInvalidateDelayed(66L)
     }
 }
-
-
