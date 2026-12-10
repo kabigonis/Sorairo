@@ -9,9 +9,12 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.kabigonis.sorairo.MainActivity.WallpaperEntry
+import com.kabigonis.sorairo.palette.PaletteException
+import com.kabigonis.sorairo.palette.PixelSampler
 import java.io.File
 
-// Theme match tab: makes a theme from a custom wallpaper's colors (see ThemeMatch for the algorithm).
+// Theme match tab: makes a theme from a custom wallpaper's colors with the palette engine (palette/PaletteEngine.kt,
+// a port of Aether) and the adapter that writes colors.toml (palette/PaletteTheme.kt).
 // Only wallpapers the user added (device or online) are offered; built-in theme wallpapers never are.
 
 /** Wallpapers the user added themselves, as opposed to ones downloaded for a built-in theme. */
@@ -35,39 +38,51 @@ internal fun MainActivity.generatedWallpaperFor(index: Int): WallpaperEntry? {
 }
 
 private fun MainActivity.matchKey(entry: WallpaperEntry): String =
-    entry.id + "|" + (matchStyle?.key ?: "auto") + "|" + matchLight
+    entry.id + "|" + ThemeMatchState.mode.key + "|" + matchLight
 
-private fun scaleForMatch(src: Bitmap): Bitmap {
-    val longest = maxOf(src.width, src.height)
-    if (longest <= 64) return src
-    val factor = 64f / longest
-    return Bitmap.createScaledBitmap(
-        src,
-        (src.width * factor).toInt().coerceAtLeast(1),
-        (src.height * factor).toInt().coerceAtLeast(1),
-        true
-    )
+/**
+ * The wallpaper's pixels, sampled the way Aether does (see PixelSampler): scaled to 400 px on the long side,
+ * then stepped down to about 50,000 pixels, transparent ones skipped. Decoding is capped (inSampleSize and a
+ * 40 megapixel limit in decodeWallhavenImage), so even a 4000 px wallpaper is never decoded at full size.
+ * Slow: call it off the main thread.
+ */
+private fun MainActivity.sampleWallpaper(entry: WallpaperEntry): IntArray {
+    val decoded = decodeWallhavenImage(File(wallpaperDir(), entry.file), PixelSampler.IMAGE_SCALE_SIZE * 2)
+    val (width, height) = PixelSampler.scaledSize(decoded.width, decoded.height)
+    val scaled = if (decoded.width == width && decoded.height == height) {
+        decoded
+    } else {
+        Bitmap.createScaledBitmap(decoded, width, height, true)
+    }
+    val pixels = IntArray(width * height)
+    scaled.getPixels(pixels, 0, width, 0, 0, width, height)
+    if (scaled !== decoded) scaled.recycle()
+    decoded.recycle()
+    return PixelSampler.sample(pixels, width, height)
 }
 
-/** Reads the wallpaper off the UI thread and stores the generated theme in the tab's state. */
+/**
+ * Samples the wallpaper (once per wallpaper) and runs the engine, both on a background thread, then stores
+ * the result in the tab's state and redraws. The UI thread only ever draws.
+ */
 internal fun MainActivity.startThemeMatch(entry: WallpaperEntry, key: String) {
     matchBusy = true
-    val style = matchStyle
+    val mode = ThemeMatchState.mode
     val light = matchLight
     netPool.execute {
-        val result = runCatching {
-            val bitmap = decodeWallhavenImage(File(wallpaperDir(), entry.file), 256)
-            val scaled = scaleForMatch(bitmap)
-            val pixels = IntArray(scaled.width * scaled.height)
-            scaled.getPixels(pixels, 0, scaled.width, 0, 0, scaled.width, scaled.height)
-            if (scaled !== bitmap) scaled.recycle()
-            bitmap.recycle()
-            ThemeMatch.generate(pixels, style, light) ?: throw IllegalStateException("no usable colors")
+        val outcome = runCatching {
+            val pixels = ThemeMatchState.cachedSamples(entry.id)
+                ?: sampleWallpaper(entry).also { ThemeMatchState.cacheSamples(entry.id, it) }
+            MatchGenerator.generate(pixels, mode, light)
         }
         ui {
             matchBusy = false
             matchResultKey = key
-            matchResult = result.getOrNull()
+            ThemeMatchState.result = outcome.getOrNull()
+            ThemeMatchState.error = outcome.exceptionOrNull()?.let {
+                if (it is PaletteException) "this wallpaper doesn't have enough different colors for a theme"
+                else "couldn't read this wallpaper"
+            }
             if (wallpaperPageOpen && wallpaperTab == "match") fillWallpaperSettings()
         }
     }
@@ -123,35 +138,38 @@ internal fun MainActivity.buildThemeMatchSection(): View {
         addView(strip)
     })
 
-    // Style and mode.
+    // Mode (23, grouped) and dark/light.
     fun chip(label: String, active: Boolean, action: () -> Unit): TextView =
         txt(11f, if (active) p.cAccent else p.cDim, if (active) "[ $label ]" else label).apply {
             setPadding(dp(5), dp(8), dp(7), dp(8))
             setOnClickListener { action() }
         }
-    val styleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-    val choices: List<ThemeMatch.Style?> = listOf<ThemeMatch.Style?>(null) + ThemeMatch.Style.values().toList()
-    choices.forEach { choice ->
-        styleRow.addView(chip(choice?.key ?: "auto", matchStyle == choice) {
-            matchStyle = choice
-            fillWallpaperSettings()
+    ThemeMatchModes.groups.forEach { group ->
+        section.addView(txt(9f, p.cDim, group.title).apply { setPadding(dp(2), dp(6), 0, 0) })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        group.modes.forEach { mode ->
+            row.addView(chip(mode.key, ThemeMatchState.mode == mode) {
+                ThemeMatchState.mode = mode
+                fillWallpaperSettings()
+            })
+        }
+        section.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row)
         })
     }
-    section.addView(HorizontalScrollView(this).apply {
-        isHorizontalScrollBarEnabled = false
-        addView(styleRow)
-    })
     val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     modeRow.addView(chip("dark", !matchLight) { matchLight = false; fillWallpaperSettings() })
     modeRow.addView(chip("light", matchLight) { matchLight = true; fillWallpaperSettings() })
     section.addView(modeRow)
 
-    // Generate (or reuse) the result for this wallpaper, style and mode.
+    // Generate (or reuse) the result for this wallpaper, mode and dark/light.
     val key = matchKey(entry)
     if (key != matchResultKey && !matchBusy) startThemeMatch(entry, key)
-    val result = matchResult.takeIf { key == matchResultKey }
+    val result = ThemeMatchState.result.takeIf { key == matchResultKey }
     if (result == null) {
-        val message = if (matchBusy || key != matchResultKey) "reading colors..." else "couldn't read this wallpaper"
+        val message = if (matchBusy || key != matchResultKey) "reading colors..."
+        else ThemeMatchState.error ?: "couldn't read this wallpaper"
         section.addView(txt(11f, p.cDim, message).apply { setPadding(dp(2), dp(12), 0, dp(12)) })
         addSavedMatches(section)
         return section
@@ -196,7 +214,7 @@ internal fun MainActivity.buildThemeMatchSection(): View {
 
     val builtIn = pals.take((pals.size - GeneratedThemes.count(this)).coerceAtLeast(0))
     val near = ThemeMatch.closest(ansi.map { Contrast.parse(it) }, builtIn.map { it.cAnsi })
-    val styleNote = "style " + result.style.key + (if (matchStyle == null) " (auto)" else "")
+    val styleNote = "mode " + result.mode.key
     val nearNote = if (near != null) " · closest built-in: " + builtIn[near.first].name else ""
     section.addView(txt(10f, p.cDim, styleNote + nearNote).apply { setPadding(dp(2), dp(8), 0, dp(4)) })
 
@@ -212,7 +230,7 @@ internal fun MainActivity.buildThemeMatchSection(): View {
     actions.addView(txt(11f, p.cDim, "[ reset ]").apply {
         setPadding(dp(4), dp(10), dp(10), dp(10))
         setOnClickListener {
-            matchStyle = null
+            ThemeMatchState.mode = ThemeMatchModes.DEFAULT
             matchLight = false
             fillWallpaperSettings()
         }
@@ -272,10 +290,10 @@ internal fun MainActivity.reopenMatchTab() {
     fillWallpaperSettings()
 }
 
-internal fun MainActivity.applyMatchedTheme(entry: WallpaperEntry, result: ThemeMatch.Generated) {
-    val id = GeneratedThemes.idFor(entry.id, result.style, result.light)
+internal fun MainActivity.applyMatchedTheme(entry: WallpaperEntry, result: MatchResult) {
+    val id = GeneratedThemes.idFor(entry.id, result.mode, result.light)
     val label = entry.credit?.takeIf { it.isNotBlank() }?.take(18) ?: entry.id.take(6)
-    val title = "Match · " + label + " · " + result.style.key + (if (result.light) " · light" else "")
+    val title = "Match · " + label + " · " + result.mode.key + (if (result.light) " · light" else "")
     val before = prefs.getInt("theme", 0)
     val wasGenerated = isGeneratedThemeIndex(before)
     if (!GeneratedThemes.save(this, id, title, entry.id, result.toml)) {
