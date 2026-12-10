@@ -1,6 +1,7 @@
 package com.kabigonis.sorairo
 
 import android.content.Context
+import com.kabigonis.sorairo.palette.PaletteMode
 import java.io.File
 
 /**
@@ -19,10 +20,19 @@ object GeneratedThemes {
 
     private fun root(context: Context) = File(context.filesDir, "generated-themes")
 
-    /** The same wallpaper, style and mode always give the same id, so applying again replaces rather than piles up. */
-    fun idFor(wallpaperId: String, style: ThemeMatch.Style, light: Boolean): String =
-        ("match_" + wallpaperId.lowercase().replace(UNSAFE, "-").take(40) + "_" + style.key +
+    /**
+     * The same wallpaper, mode and light/dark always give the same id, so applying again replaces rather than piles up.
+     * The mode key is part of the id. The five old styles (pastel, muted, bright, colorful, material) have the same
+     * keys as the engine modes of those names, so themes saved before the engine switch are replaced, not duplicated.
+     */
+    fun idFor(wallpaperId: String, modeKey: String, light: Boolean): String =
+        ("match_" + wallpaperId.lowercase().replace(UNSAFE, "-").take(40) + "_" + modeKey +
             if (light) "_light" else "")
+
+    fun idFor(wallpaperId: String, mode: PaletteMode, light: Boolean): String = idFor(wallpaperId, mode.key, light)
+
+    /** The old generator's styles; kept while ThemeMatch.kt still exists. */
+    fun idFor(wallpaperId: String, style: ThemeMatch.Style, light: Boolean): String = idFor(wallpaperId, style.key, light)
 
     /** Saves (or replaces) a theme. An existing theme keeps its place in the list. */
     fun save(context: Context, id: String, title: String, wallpaperId: String?, toml: String): Boolean {
