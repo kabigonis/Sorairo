@@ -252,12 +252,7 @@ internal fun MainActivity.updateMonitorSummary(ws: Int) {
     } else {
         text.append(line("SD", sdTotal - sdFree, sdTotal)).append("\n")
     }
-    text.append(batteryLine(battery, bm.isCharging, p)).append("\n")
-    text.append(
-        "down ${fmtSpeed(sharedNetHistory.lastDown.toLong())}  " +
-            "up ${fmtSpeed(sharedNetHistory.lastUp.toLong())}  " +
-            "peak ${fmtSpeed(sharedNetHistory.peak.toLong())}"
-    )
+    text.append(batteryLine(battery, bm.isCharging, p))
     view.text = text
 }
 

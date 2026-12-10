@@ -1,13 +1,12 @@
 package com.kabigonis.sorairo
 
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.Shader
+import android.graphics.Typeface
+import android.net.ConnectivityManager
+import android.net.TrafficStats
 import android.content.Context
 import android.graphics.Color
-import android.os.SystemClock
 import android.view.View
 
 // Network graph views and bar helper (moved verbatim from MainActivity.kt).
@@ -34,9 +33,16 @@ class NetGraphHistory {
     var lastUp = 0f
         private set
 
+    var peakDown = 0f
+        private set
+    var peakUp = 0f
+        private set
+
     fun push(downBps: Float, upBps: Float, now: Long) {
-        lastDown += 0.4f * (downBps.coerceAtLeast(0f) - lastDown)
-        lastUp += 0.4f * (upBps.coerceAtLeast(0f) - lastUp)
+        lastDown = downBps.coerceAtLeast(0f)
+        lastUp = upBps.coerceAtLeast(0f)
+        peakDown = maxOf(peakDown, lastDown)
+        peakUp = maxOf(peakUp, lastUp)
         down[head] = lastDown
         up[head] = lastUp
         head = (head + 1) % size
@@ -52,110 +58,94 @@ class NetGraphHistory {
     }
 }
 
+/** Terminal-style traffic monitor. Every number shown is read from the device. */
 class NetGraphView(
     context: Context,
     private val history: NetGraphHistory
 ) : View(context) {
-    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1f
-    }
-    private val downPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 3f
-        strokeJoin = Paint.Join.ROUND
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val upPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2.5f
-        strokeJoin = Paint.Join.ROUND
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val path = Path()
-    private val fillPath = Path()
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE }
+    private val block = Paint()
+    private var gridColor = Color.GRAY
     private var downColor = Color.WHITE
+    private var upColor = Color.WHITE
+
+    private var seenPush = -1L
+    private var iface = "offline"
+    private var ip = ""
+    private var totals = ""
+    private var packets = 0L
+    private var packetRate = 0L
 
     fun setColors(grid: Int, d: Int, u: Int) {
-        gridPaint.color = grid
-        downPaint.color = d
-        upPaint.color = u
+        gridColor = grid
         downColor = d
-        updateShader()
+        upColor = u
         invalidate()
     }
 
-    private fun updateShader() {
-        val h = height.toFloat()
-        if (h <= 0f) return
-        val base = downColor and 0x00FFFFFF
-        fillPaint.shader = LinearGradient(
-            0f, 0f, 0f, h,
-            base or (0x66 shl 24), base,
-            Shader.TileMode.CLAMP
-        )
+    /** Runs once per new sample, not once per frame. */
+    private fun refresh() {
+        val elapsed = history.lastPushT - seenPush
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val link = cm.getLinkProperties(cm.activeNetwork)
+        iface = link?.interfaceName ?: "offline"
+        val addresses = link?.linkAddresses?.map { it.address }.orEmpty()
+        ip = (addresses.firstOrNull { it is java.net.Inet4Address } ?: addresses.firstOrNull())
+            ?.hostAddress.orEmpty()
+        val now = TrafficStats.getTotalRxPackets() + TrafficStats.getTotalTxPackets()
+        // A long gap means the panel was away, so there is no honest rate yet.
+        packetRate = if (seenPush > 0 && elapsed in 1..3000)
+            ((now - packets).coerceAtLeast(0) * 1000 / elapsed) else 0
+        packets = now
+        totals = "boot ↓${size(TrafficStats.getTotalRxBytes())} ↑${size(TrafficStats.getTotalTxBytes())}"
+        seenPush = history.lastPushT
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        updateShader()
+    private fun size(b: Long) = if (b >= 1L shl 30) "%.2fG".format(b / 1073741824.0)
+        else "%.1fM".format(b.coerceAtLeast(0) / 1048576.0)
+
+    private fun mbit(bytesPerSec: Float) = "%.1f".format(bytesPerSec * 8 / 1_000_000f)
+
+    private fun label(c: Canvas, s: String, x: Float, y: Float, color: Int) {
+        text.color = color
+        c.drawText(s, x, y, text)
     }
 
-    /** Builds a smooth curve; the right end glides from the previous sample to the newest one. */
-    private fun buildPath(p: Path, data: FloatArray, w: Float, h: Float, frac: Float): Float {
-        val n = history.count
-        val size = history.size
-        val step = w / (size - 2f)
-        val start = (history.head - n + size) % size
-        val peak = history.peak
-        p.reset()
-        var px = 0f
-        var py = 0f
-        var firstX = 0f
-        for (k in 0 until n - 1) {
-            val x = w - step * ((n - 2 - k) + frac)
-            val y = h - 3f - (data[(start + k) % size] / peak) * (h - 8f)
-            if (k == 0) {
-                p.moveTo(x, y)
-                firstX = x
-            } else {
-                p.quadTo(px, py, (px + x) / 2f, (py + y) / 2f)
-            }
-            px = x
-            py = y
+    private fun graph(c: Canvas, data: FloatArray, top: Float, height: Float, color: Int) {
+        var max = 12_500f // scale floor: 0.1 Mbit/s
+        for (i in 0 until history.count) max = maxOf(max, data[i])
+        val axis = text.measureText(" 000.0")
+        val w = width - axis
+        val col = w / history.size
+        block.color = gridColor
+        for (f in floatArrayOf(0f, 0.5f, 1f)) {
+            val y = top + (height - 1) * f
+            c.drawRect(0f, y, w, y + 1, block)
         }
-        val prev = data[(start + n - 2) % size]
-        val last = data[(start + n - 1) % size]
-        val ty = h - 3f - ((prev + (last - prev) * frac) / peak) * (h - 8f)
-        p.quadTo(px, py, (px + w) / 2f, (py + ty) / 2f)
-        p.lineTo(w, ty)
-        return firstX
+        block.color = color
+        val start = (history.head - history.count + history.size) % history.size
+        for (i in 0 until history.count) {
+            val x = w - (history.count - i) * col
+            val h = data[(start + i) % history.size] / max * height
+            c.drawRect(x, top + height - h, x + col * 0.8f, top + height, block)
+        }
+        label(c, mbit(max), w + text.measureText(" "), top + text.textSize, gridColor)
     }
 
     override fun onDraw(c: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        for (i in 1..3) {
-            val y = h * i / 4f
-            c.drawLine(0f, y, w, y, gridPaint)
-        }
-        if (history.count >= 2) {
-            val frac = ((SystemClock.elapsedRealtime() - history.lastPushT) / 1000f).coerceIn(0f, 1f)
-            val firstX = buildPath(path, history.down, w, h, frac)
-            fillPath.set(path)
-            fillPath.lineTo(w, h)
-            fillPath.lineTo(firstX, h)
-            fillPath.close()
-            c.drawPath(fillPath, fillPaint)
-            c.drawPath(path, downPaint)
-            buildPath(path, history.up, w, h, frac)
-            c.drawPath(path, upPaint)
-        }
-        postInvalidateOnAnimation()
+        if (width == 0 || height == 0) return
+        if (seenPush != history.lastPushT) refresh()
+        val dm = resources.displayMetrics
+        text.textSize = minOf(10f * dm.scaledDensity, height / 11f, width / 30f)
+        val line = text.textSize * 1.35f
+
+        label(c, "$iface  $ip", 0f, line, gridColor)
+        label(c, "↓ ${mbit(history.lastDown)} Mbit/s  peak ${mbit(history.peakDown)}", 0f, line * 2, downColor)
+        val free = (height - line * 5.2f).coerceAtLeast(0f)
+        graph(c, history.down, line * 2.3f, free * 0.58f, downColor)
+        val upY = line * 2.3f + free * 0.58f + line
+        label(c, "↑ ${mbit(history.lastUp)} Mbit/s  peak ${mbit(history.peakUp)}", 0f, upY, upColor)
+        graph(c, history.up, upY + line * 0.3f, free * 0.42f, upColor)
+        label(c, "$totals  $packetRate pkt/s", 0f, height - text.descent(), gridColor)
     }
 }
-
-
