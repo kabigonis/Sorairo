@@ -203,61 +203,45 @@ private fun batteryLine(pct: Int, charging: Boolean, p: MainActivity.Pal): Spann
     }
 }
 
+/** Network-only monitor readout. Totals are Android's device-wide counters since boot. */
 internal fun MainActivity.updateMonitorSummary(ws: Int) {
     val view = monitorSummaries[ws] ?: return
     val p = pal
-    val mi = ActivityManager.MemoryInfo()
-    (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
+    val down = sharedNetHistory.lastDown.coerceAtLeast(0f) * 8f
+    val up = sharedNetHistory.lastUp.coerceAtLeast(0f) * 8f
+    val downTotal = TrafficStats.getTotalRxBytes()
+    val upTotal = TrafficStats.getTotalTxBytes()
 
-    fun line(label: String, used: Long, total: Long): SpannableStringBuilder {
-        val safeTotal = total.coerceAtLeast(1L)
-        val pct = ((used.coerceAtLeast(0L) * 100L) / safeTotal).toInt().coerceIn(0, 100)
-        val color = when {
-            pct > 90 -> SIGNAL_CRIT
-            pct > 75 -> SIGNAL_WARN
-            else -> p.cGreen
-        }
-        val gb = 1024.0 * 1024 * 1024
-        return SpannableStringBuilder().apply {
-            append(label.padEnd(5))
-            val start = length
-            append(bar(pct))
-            setSpan(ForegroundColorSpan(color), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            append(" %.1f/%.1fG %3d%%".format(used.coerceAtLeast(0L) / gb, safeTotal / gb, pct))
-        }
+    fun bits(value: Float): String = when {
+        value >= 1_000_000f -> "%.1f Mbit/s".format(value / 1_000_000f)
+        value >= 1_000f -> "%.0f Kbit/s".format(value / 1_000f)
+        else -> "%.0f bit/s".format(value)
+    }
+    fun bytes(value: Long): String = when {
+        value < 0L -> "n/a"
+        value >= 1024L * 1024L * 1024L -> "%.2f GB".format(value / (1024.0 * 1024.0 * 1024.0))
+        value >= 1024L * 1024L -> "%.1f MB".format(value / (1024.0 * 1024.0))
+        else -> "%.0f KB".format(value / 1024.0)
     }
 
-    val diskStats = StatFs(Environment.getDataDirectory().path)
-    val diskTotal = diskStats.blockCountLong * diskStats.blockSizeLong
-    val diskFree = diskStats.availableBlocksLong * diskStats.blockSizeLong
-    val diskUsed = (diskTotal - diskFree).coerceAtLeast(0L)
-
-    val sd = sdPath()
-    val sdStats = try {
-        sd?.let { StatFs(it) }
-    } catch (_: Exception) {
-        null
-    }
-    val sdTotal = sdStats?.let { it.blockCountLong * it.blockSizeLong } ?: 0L
-    val sdFree = sdStats?.let { it.availableBlocksLong * it.blockSizeLong } ?: 0L
-
-    val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-    val battery = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
-
+    val downPeak = sharedNetHistory.downPeak * 8f
+    val upPeak = sharedNetHistory.upPeak * 8f
     val text = SpannableStringBuilder()
-    text.append(line("RAM", mi.totalMem - mi.availMem, mi.totalMem)).append("\n")
-    text.append(line("Disk", diskUsed, diskTotal)).append("\n")
-    if (sdStats == null) {
-        text.append("SD   not inserted").append("\n")
-    } else {
-        text.append(line("SD", sdTotal - sdFree, sdTotal)).append("\n")
+    fun addLine(label: String, value: String, color: Int, newline: Boolean = true) {
+        val start = text.length
+        text.append(label)
+        text.setSpan(ForegroundColorSpan(color), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        text.append(value)
+        if (newline) text.append("\n")
     }
-    text.append(batteryLine(battery, bm.isCharging, p)).append("\n")
-    text.append(
-        "down ${fmtSpeed(sharedNetHistory.lastDown.toLong())}  " +
-            "up ${fmtSpeed(sharedNetHistory.lastUp.toLong())}  " +
-            "peak ${fmtSpeed(sharedNetHistory.peak.toLong())}"
-    )
+    addLine("↓  ", "${bits(down)}     ", p.cBlue, false)
+    addLine("↑  ", bits(up), p.cAnsi[5])
+    addLine("↓  ", "${bytes(downTotal)}   ", p.cBlue, false)
+    addLine("↑  ", bytes(upTotal), p.cAnsi[5])
+    addLine("peak ↓  ", "${bits(downPeak)}   ", p.cBlue, false)
+    addLine("↑  ", bits(upPeak), p.cAnsi[5])
+    addLine("pkts ", "${if (monitorPacketRate > 0L) "%,d/s".format(monitorPacketRate) else "—"}", p.cDim)
+    addLine("net  ", "${netLabel()}  ·  totals since boot", p.cDim)
     view.text = text
 }
 
@@ -508,6 +492,8 @@ internal fun MainActivity.sampleMonitorNetwork(): Pair<Float, Float>? {
     val now = SystemClock.elapsedRealtime()
     val rx = TrafficStats.getTotalRxBytes()
     val tx = TrafficStats.getTotalTxBytes()
+    val rxPackets = TrafficStats.getTotalRxPackets()
+    val txPackets = TrafficStats.getTotalTxPackets()
 
     if (rx < 0L || tx < 0L) {
         monitorLastT = 0L
@@ -518,6 +504,9 @@ internal fun MainActivity.sampleMonitorNetwork(): Pair<Float, Float>? {
         monitorLastT = now
         monitorLastRx = rx
         monitorLastTx = tx
+        monitorLastRxPackets = rxPackets
+        monitorLastTxPackets = txPackets
+        monitorPacketRate = 0L
         return null
     }
 
@@ -529,5 +518,14 @@ internal fun MainActivity.sampleMonitorNetwork(): Pair<Float, Float>? {
     monitorLastT = now
     monitorLastRx = rx
     monitorLastTx = tx
+    if (rxPackets >= monitorLastRxPackets && txPackets >= monitorLastTxPackets &&
+        rxPackets >= 0L && txPackets >= 0L
+    ) {
+        monitorPacketRate = ((rxPackets - monitorLastRxPackets + txPackets - monitorLastTxPackets) * 1000L / elapsed)
+    } else {
+        monitorPacketRate = 0L
+    }
+    monitorLastRxPackets = rxPackets
+    monitorLastTxPackets = txPackets
     return down to up
 }
