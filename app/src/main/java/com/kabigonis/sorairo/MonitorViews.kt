@@ -9,6 +9,9 @@ import android.content.Context
 import android.graphics.Color
 import android.os.SystemClock
 import android.view.View
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 // Network graph views and bar helper (moved verbatim from MainActivity.kt).
 
