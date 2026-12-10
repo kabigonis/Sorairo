@@ -10,6 +10,13 @@ James is online and working on this project on weekends (Sat and Sun).
 
 > Scope and accuracy: this log combines the repository's GitHub PR/commit history, the prior development notes in `docs/devlog/`, and the project work explicitly discussed in ChatGPT. CI success is recorded separately from physical tablet testing. Where the available record does not establish a device-test result, it is marked as not recorded rather than assumed.
 
+## 10 December 2026: monitor window
+
+- Download/upload bar graphs, network and Wi-Fi details, top apps by data today, `netdebug` command.
+- Added PACKAGE_USAGE_STATS (optional, granted with `adb shell appops set`).
+- CI: not run. Tablet: not tested. Branch, PR and commits: not recorded.
+- No entries for the days after 30 November except docs/devlog/2026-12-06.md.
+
 ## 30 November 2026 — Side workspaces, monitor, app ID, and ADB guide
 
 ### PR #97 — Side-bar workspaces and wallpaper parallax

@@ -253,6 +253,7 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
                 "  display        brightness, text size and UI scale",
                 "  audio          volume and mute",
                 "  network        Wi-Fi stats and DNS provider (also: net)",
+                "  netdebug       raw network counters for the monitor",
                 "  dns custom <h> set the custom DNS hostname",
                 "  scale <x>      UI scale, e.g. scale 1.25 (scale 1 resets)",
                 "  vpn            open your vpn / DNS app (e.g. DNSNet)",
@@ -490,6 +491,7 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
                 showSecureGrantHelp()
             } else showBatteryPanel()
             "vpn" -> launchVpn()
+            "netdebug" -> netDebugLines().forEach { say(it, p.cDim) }
             "sudo" -> handleSudoCommand(ws, arg)
             "night", "awake", "dnd", "rec", "remind" -> handleTrayCommand(ws, cmd, arg)
             "ls" -> say(apps.joinToString("  ") { it.label.lowercase() }, p.cDim)

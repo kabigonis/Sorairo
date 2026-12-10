@@ -315,14 +315,18 @@ internal fun MainActivity.buildBottomWindow(ws: Int): LinearLayout {
         includeFontPadding = false
     }
     monitorSummaries[ws] = summary
-    monitorColumn.addView(summary, LinearLayout.LayoutParams(-1, -2))
     bottomMonitorColumns[ws] = monitorColumn
 
     val graph = NetGraphView(this, sharedNetHistory).also {
         it.setColors(p.cDim, p.cBlue, p.cGreen)
     }
     monitorGraphs[ws] = graph
-    monitorColumn.addView(graph, LinearLayout.LayoutParams(-1, 0, 1f))
+    monitorColumn.addView(graph, LinearLayout.LayoutParams(-1, dp(96)))
+    val summaryScroll = ScrollView(this).apply {
+        addView(summary, ViewGroup.LayoutParams(-1, -2))
+    }
+    openSettingsOnLongPress(summaryScroll)
+    monitorColumn.addView(summaryScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
     if (bottomWindowFor(ws) == "monitor") {
         win.addView(monitorColumn, LinearLayout.LayoutParams(-1, 0, 1f))
