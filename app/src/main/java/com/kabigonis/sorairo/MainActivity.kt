@@ -454,6 +454,9 @@ class MainActivity : AppCompatActivity() {
     internal var monitorLastT = 0L
     internal var monitorLastRx = 0L
     internal var monitorLastTx = 0L
+    internal var monitorLastRxPackets = 0L
+    internal var monitorLastTxPackets = 0L
+    internal var monitorPacketRate = 0L
     internal var monitorLastSummaryT = 0L
 
     internal val exportConfigFile = registerForActivityResult(
