@@ -592,7 +592,9 @@ internal fun MainActivity.showWallpaperBitmap(entry: WallpaperEntry, crossfade: 
         val index = parent.indexOfChild(wall).coerceAtLeast(0)
         val video = android.widget.VideoView(this).apply {
             setBackgroundColor(Color.BLACK)
-            setOnPreparedListener { mp -> mp.isLooping = true; start() }
+            // Silent and without audio focus, so music keeps playing.
+            setAudioFocusRequest(android.media.AudioManager.AUDIOFOCUS_NONE)
+            setOnPreparedListener { mp -> mp.setVolume(0f, 0f); mp.isLooping = true; start() }
             setVideoURI(Uri.fromFile(File(wallpaperDir(), entry.file)))
         }
         parent.addView(video, index, wall.layoutParams)
