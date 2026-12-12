@@ -165,6 +165,26 @@ internal class MonitorLayout(
         const val UP_GRAPH_ROWS = 6
         /** Share of the width taken by the graph; the rest is the axis. */
         const val GRAPH_WIDTH_FRACTION = 0.85f
+
+        /** Text-cell columns across the graph in the reference piece. The dot spacing comes from this, not from the row height. */
+        const val GRAPH_CELL_COLS = 68
+
+        /**
+         * Dot spacing in pixels: one text cell's width (graph width / [GRAPH_CELL_COLS]) divided by the density, like
+         * the reference. Never below [minStepPx], so a very narrow window does not get sub-pixel dots.
+         */
+        fun dotStep(graphWidthPx: Float, minStepPx: Float): Float {
+            val s = graphWidthPx / GRAPH_CELL_COLS / Halftone.DENSITY
+            return if (s.isNaN()) minStepPx else max(s, minStepPx)
+        }
+
+        /** Dot columns that fit in [graphWidthPx] (89 for any width unless the step hit its minimum). */
+        fun dotCols(graphWidthPx: Float, step: Float, maxCols: Int): Int =
+            if (step.isNaN() || step <= 0f || graphWidthPx.isNaN()) 0 else floor(graphWidthPx / step).toInt().coerceIn(0, maxCols)
+
+        /** Dot rows for a graph [graphHeightPx] high (rounded, so 8 text rows of a 2:1 cell give 21). */
+        fun dotRows(graphHeightPx: Float, step: Float): Int =
+            if (step.isNaN() || step <= 0f || graphHeightPx.isNaN()) 0 else Math.round(graphHeightPx / step).coerceAtLeast(0)
         private val STEPS = arrayOf(
             intArrayOf(23, 1, 1, 1), intArrayOf(19, 1, 0, 1), intArrayOf(17, 0, 0, 1), intArrayOf(9, 0, 0, 0)
         )
@@ -292,6 +312,35 @@ internal object HalftoneGraph {
 }
 
 /**
+ * The two footer lines with their columns aligned (monospace): totals since boot, then peak and packets/s.
+ * [pkts] is the packet-rate text (for example "812") or null when the device has no packet counters, in which
+ * case the item is left out entirely. Pure so the spacing can be tested.
+ */
+internal fun footerLines(
+    totalRx: String, totalTx: String, peakRx: String, peakTx: String, pkts: String?
+): Pair<List<TextSeg>, List<TextSeg>> {
+    val w1 = max(totalRx.length, peakRx.length)
+    val w2 = max(totalTx.length, peakTx.length)
+    val l1 = mutableListOf(
+        TextSeg("total ", TextRole.DIM),
+        TextSeg("\u2193 ", TextRole.DOWN), TextSeg(totalRx.padEnd(w1), TextRole.FG),
+        TextSeg("  \u2191 ", TextRole.UP), TextSeg(totalTx.padEnd(w2), TextRole.FG),
+        TextSeg("  since boot", TextRole.DIM)
+    )
+    val l2 = mutableListOf(
+        TextSeg("peak  ", TextRole.DIM),
+        TextSeg("\u2193 ", TextRole.DOWN), TextSeg(peakRx.padEnd(w1), TextRole.FG),
+        TextSeg("  \u2191 ", TextRole.UP), TextSeg(peakTx.padEnd(w2), TextRole.FG)
+    )
+    if (pkts != null) {
+        l2.add(TextSeg("  ", TextRole.DIM))
+        l2.add(TextSeg(pkts, TextRole.FG))
+        l2.add(TextSeg(" pkt/s", TextRole.DIM))
+    }
+    return l1 to l2
+}
+
+/**
  * Packets per second from the cumulative TrafficStats packet counters (rx + tx).
  * Returns -1 while unknown: counters unsupported, first sample, counter reset, or a gap too long to be a rate.
  */
@@ -302,12 +351,18 @@ internal class PacketRateSampler {
     private var lastTx = 0L
     private var rate = -1L
 
+    /** True while the counters report TrafficStats.UNSUPPORTED (-1): the device has no packet counters at all. */
+    var unsupported = false
+        private set
+
     fun update(nowMs: Long, rx: Long, tx: Long): Long {
         if (rx < 0L || tx < 0L) { // TrafficStats.UNSUPPORTED
             hasBase = false
             rate = -1L
+            unsupported = true
             return -1L
         }
+        unsupported = false
         if (!hasBase) return rebase(nowMs, rx, tx)
         val dt = nowMs - lastT
         if (dt < 0L || rx < lastRx || tx < lastTx || dt > MAX_INTERVAL_MS) return rebase(nowMs, rx, tx)

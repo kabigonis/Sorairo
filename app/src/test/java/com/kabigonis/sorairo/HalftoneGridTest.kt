@@ -375,6 +375,98 @@ class HalftoneGridTest {
         assertEquals(null, MonitorLayout.choose(Float.NaN, 12f))
     }
 
+    // ---- dot geometry (spacing from the cell width, like the reference) ----
+
+    @Test fun dotSpacingComesFromTheCellWidthNotTheRowHeight() {
+        val graphW = 765f // 85% of a 900 px wide view
+        val step = MonitorLayout.dotStep(graphW, 2f)
+        assertEquals(graphW / 68f / 1.31f, step, 1e-4f)
+        // the row height does not enter at all: the same width gives the same step in any window height
+        assertEquals(step, MonitorLayout.dotStep(graphW, 2f), 0f)
+    }
+
+    @Test fun aboutEightyNineDotColumnsAtAnyWidth() {
+        var w = 300f
+        while (w < 4000f) {
+            val step = MonitorLayout.dotStep(w, 1f)
+            assertEquals("width $w", 89, MonitorLayout.dotCols(w, step, 1024))
+            w += 137f
+        }
+    }
+
+    @Test fun referenceProportionsGiveTwentyOneAndSixteenDotRows() {
+        // reference text cell: height is twice the width, so the 8-row and 6-row graphs are 16 and 12 cell widths high
+        val graphW = 680f
+        val cellW = graphW / 68f
+        val rowPx = 2f * cellW
+        val step = MonitorLayout.dotStep(graphW, 1f)
+        assertEquals(21, MonitorLayout.dotRows(MonitorLayout.DOWN_GRAPH_ROWS * rowPx, step))
+        assertEquals(16, MonitorLayout.dotRows(MonitorLayout.UP_GRAPH_ROWS * rowPx, step))
+    }
+
+    @Test fun tabletSizedWindowGetsFineDots() {
+        // 900 x 400 px: 23 rows of 17.4 px. The old spacing (row height / 1.31) was 13.3 px, now about 8.6 px.
+        val rowPx = 400f / 23f
+        val step = MonitorLayout.dotStep(900f * 0.85f, 2f)
+        assertTrue(step < rowPx / 1.31f * 0.7f)
+        assertEquals(89, MonitorLayout.dotCols(765f, step, 1024))
+        val down = MonitorLayout.dotRows(8 * rowPx, step)
+        val up = MonitorLayout.dotRows(6 * rowPx, step)
+        assertTrue("download rows $down", down in 15..17)
+        assertTrue("upload rows $up", up in 11..13)
+    }
+
+    @Test fun minimumStepKeepsNarrowWindowsFromGettingSubPixelDots() {
+        val step = MonitorLayout.dotStep(100f, 2.9f) // 100/68/1.31 = 1.1 px would be too small
+        assertEquals(2.9f, step, 0f)
+        assertEquals(34, MonitorLayout.dotCols(100f, step, 1024))
+    }
+
+    @Test fun dotGeometryIsSafeForBadInput() {
+        assertEquals(0, MonitorLayout.dotCols(100f, 0f, 1024))
+        assertEquals(0, MonitorLayout.dotCols(100f, -1f, 1024))
+        assertEquals(0, MonitorLayout.dotCols(Float.NaN, 5f, 1024))
+        assertEquals(0, MonitorLayout.dotRows(100f, 0f))
+        assertEquals(0, MonitorLayout.dotRows(-50f, 5f))
+        assertEquals(0, MonitorLayout.dotRows(Float.NaN, 5f))
+        assertEquals(2.5f, MonitorLayout.dotStep(Float.NaN, 2.5f), 0f)
+        assertEquals(10, MonitorLayout.dotCols(10000f, 10f, 10)) // capped
+    }
+
+    @Test fun columnCountStaysAboveTheOldCapWhenTheStepIsSmall() {
+        // a huge window with a tiny minimum step would have hit the old cap of 480 columns
+        assertEquals(700, MonitorLayout.dotCols(7000f, 10f, 1024))
+    }
+
+    // ---- footer ----
+
+    private fun text(l: List<TextSeg>) = l.joinToString("") { it.text }
+
+    @Test fun footerColumnsLineUp() {
+        val (a, b) = footerLines("1.82 GB", "211.4 MB", "2.3 MB/s", "233 KB/s", "812")
+        val t1 = text(a)
+        val t2 = text(b)
+        assertEquals(t1.indexOf('\u2193'), t2.indexOf('\u2193'))
+        assertEquals(t1.indexOf('\u2191'), t2.indexOf('\u2191'))
+        assertEquals("total \u2193 1.82 GB   \u2191 211.4 MB  since boot", t1)
+        assertEquals("peak  \u2193 2.3 MB/s  \u2191 233 KB/s  812 pkt/s", t2)
+    }
+
+    @Test fun footerLeavesOutPacketsWhenUnsupported() {
+        val (_, b) = footerLines("1 GB", "2 MB", "3 MB/s", "4 KB/s", null)
+        assertTrue(!text(b).contains("pkt"))
+        assertTrue(!text(b).contains("--"))
+        assertTrue(text(b).trimEnd().endsWith("4 KB/s"))
+    }
+
+    @Test fun footerRolesAreAssignedToTheRightParts() {
+        val (a, _) = footerLines("1 GB", "2 MB", "3 MB/s", "4 KB/s", "5")
+        assertEquals(TextRole.DIM, a.first().role)
+        assertEquals(TextRole.DOWN, a.first { it.text.startsWith("\u2193") }.role)
+        assertEquals(TextRole.UP, a.first { it.text.contains("\u2191") }.role)
+        assertEquals(TextRole.FG, a.first { it.text.startsWith("1 GB") }.role)
+    }
+
     @Test fun tickLabelWithoutUnitIsJustTheNumber() {
         val old = Locale.getDefault()
         Locale.setDefault(Locale.US)
@@ -421,6 +513,22 @@ class HalftoneGridTest {
         assertEquals(100L, s.update(1000, 60, 40))
         assertEquals(100L, s.update(1200, 5000, 5000)) // too soon: baseline and rate unchanged
         assertEquals(100L, s.update(2000, 120, 80))
+    }
+
+    @Test fun packetSamplerReportsUnsupportedOnlyForUnsupportedCounters() {
+        val s = PacketRateSampler()
+        assertTrue(!s.unsupported)
+        s.update(0, -1, -1)
+        assertTrue(s.unsupported)
+        s.update(1000, -1, -1)
+        assertTrue(s.unsupported)
+        s.update(2000, 10, 10) // counters appear: first sample, rate still unknown but not "unsupported"
+        assertTrue(!s.unsupported)
+        assertEquals(-1L, s.update(2000, 10, 10))
+        s.update(3000, 5, 5) // counters went backwards: reset, still supported
+        assertTrue(!s.unsupported)
+        s.update(4000, 5, -1)
+        assertTrue(s.unsupported)
     }
 
     @Test fun packetRateHandlesUnsupportedResetAndLongGaps() {

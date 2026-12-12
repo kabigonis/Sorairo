@@ -269,9 +269,11 @@ class NetGraphView(
         textPx = minOf(rowPx * TEXT_ROW_FRACTION, MAX_TEXT_DP * dpPx)
         textPaint.textSize = textPx
         charW = textPaint.measureText("0")
-        step = rowPx / Halftone.DENSITY
         graphLineX = w * MonitorLayout.GRAPH_WIDTH_FRACTION
-        cols = (graphLineX / step).toInt().coerceIn(0, MAX_COLS)
+        // Dots are spaced from the cell WIDTH (graph width / 68 columns / density 1.31, about 89 dot columns), not
+        // from the taller text row, so they stay fine; the number of dot rows follows the graph height.
+        step = MonitorLayout.dotStep(graphLineX, MIN_STEP_DP * dpPx)
+        cols = MonitorLayout.dotCols(graphLineX, step, MAX_COLS)
         if (cols < MIN_COLS) return
         samplesPerCol = HalftoneGraph.samplesPerCol(cols, history.size)
         for (s in 0..1) for (l in 0 until LEVEL_COUNT) {
@@ -281,11 +283,17 @@ class NetGraphView(
         showUnit = textPaint.measureText("1000 KB/s") <= gutter
         showTicks = textPaint.measureText("1000") <= gutter
         panelCount = if (lay.showUpload) 2 else 1
-        panelRows[0] = Math.round(MonitorLayout.DOWN_GRAPH_ROWS * Halftone.DENSITY)
-        panelTop[0] = lay.downGraphRow * rowPx + (MonitorLayout.DOWN_GRAPH_ROWS * rowPx - panelRows[0] * step) / 2f
+        val downH = MonitorLayout.DOWN_GRAPH_ROWS * rowPx
+        panelRows[0] = MonitorLayout.dotRows(downH, step)
+        panelTop[0] = lay.downGraphRow * rowPx + (downH - panelRows[0] * step) / 2f
         if (lay.showUpload) {
-            panelRows[1] = Math.round(MonitorLayout.UP_GRAPH_ROWS * Halftone.DENSITY)
-            panelTop[1] = lay.upGraphRow * rowPx + (MonitorLayout.UP_GRAPH_ROWS * rowPx - panelRows[1] * step) / 2f
+            val upH = MonitorLayout.UP_GRAPH_ROWS * rowPx
+            panelRows[1] = MonitorLayout.dotRows(upH, step)
+            panelTop[1] = lay.upGraphRow * rowPx + (upH - panelRows[1] * step) / 2f
+        }
+        if (panelRows[0] < MIN_DOT_ROWS || (lay.showUpload && panelRows[1] < MIN_DOT_ROWS)) {
+            panelCount = 0
+            return
         }
         var need = 0
         for (s in 0 until panelCount) need = maxOf(need, cols * panelRows[s])
@@ -460,8 +468,12 @@ class NetGraphView(
         const val MAX_TEXT_DP = 15f
         /** Column (in characters) where the rate number starts after "download" / "upload". */
         const val RATE_COLUMN = 12f
-        const val MAX_COLS = 480
+        /** Normally 89 dot columns; the cap only matters if the minimum step is lowered a lot. */
+        const val MAX_COLS = 1024
         const val MIN_COLS = 12
+        const val MIN_DOT_ROWS = 4
+        /** Smallest dot spacing in dp (very narrow windows). */
+        const val MIN_STEP_DP = 2.2f
         const val MIN_PEAK = 1024f
     }
 }

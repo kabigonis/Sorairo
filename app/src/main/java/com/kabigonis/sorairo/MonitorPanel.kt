@@ -295,17 +295,13 @@ private fun MainActivity.updateMonitorNetworkInfo(graph: NetGraphView) {
     val pk = packetSampler.update(
         SystemClock.elapsedRealtime(), TrafficStats.getTotalRxPackets(), TrafficStats.getTotalTxPackets()
     )
-    val line1 = listOf(
-        TextSeg("total ", TextRole.DIM),
-        TextSeg("\u2193 ", TextRole.DOWN), TextSeg(formatBytes(TrafficStats.getTotalRxBytes()), TextRole.FG),
-        TextSeg("  \u2191 ", TextRole.UP), TextSeg(formatBytes(TrafficStats.getTotalTxBytes()), TextRole.FG),
-        TextSeg("  since boot", TextRole.DIM)
-    )
-    val line2 = listOf(
-        TextSeg("peak ", TextRole.DIM),
-        TextSeg("\u2193 ", TextRole.DOWN), TextSeg(formatSpeed(windowMax(h.down, h.count).toLong()), TextRole.FG),
-        TextSeg("  \u2191 ", TextRole.UP), TextSeg(formatSpeed(windowMax(h.up, h.count).toLong()), TextRole.FG),
-        TextSeg("  pkts ", TextRole.DIM), TextSeg(if (pk < 0L) "--" else "$pk/s", TextRole.FG)
+    // No packet counters on this device (TrafficStats.UNSUPPORTED): leave the item out. While the first
+    // sample is still pending on a supported device it shows "--" for a second.
+    val pkts = if (packetSampler.unsupported) null else if (pk < 0L) "--" else "$pk"
+    val (line1, line2) = footerLines(
+        formatBytes(TrafficStats.getTotalRxBytes()), formatBytes(TrafficStats.getTotalTxBytes()),
+        formatSpeed(windowMax(h.down, h.count).toLong()), formatSpeed(windowMax(h.up, h.count).toLong()),
+        pkts
     )
     graph.setInfo(name, ip, right, line1, line2)
 }
