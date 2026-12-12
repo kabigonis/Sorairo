@@ -22,6 +22,12 @@ internal const val MONITOR_FOOTER_TAG = "monitor_footer"
 private const val MONITOR_FOOTER_MIN_DP = 250
 private const val MONITOR_HEADER_MIN_DP = 180
 
+/** Upload colour of the monitor graph: the theme's ANSI magenta, moved only as far as needed to read on the background. */
+internal fun monitorUpColor(p: MainActivity.Pal): Int =
+    Contrast.ensure(p.cAnsi[5], p.cBg or (0xFF shl 24), MONITOR_UP_MIN_CONTRAST)
+
+private const val MONITOR_UP_MIN_CONTRAST = 3.0
+
 // Bottom window (monitor / player) construction and switching.
 // Moved verbatim from MainActivity.kt as extension functions on MainActivity.
 
@@ -35,7 +41,7 @@ internal fun MainActivity.updateBottomWindowRuntime() {
         stopPlayerCallbacks()
         updateMonitorSummary(curWs)
         monitorLastSummaryT = SystemClock.elapsedRealtime()
-        monitorGraphs.forEach { it?.setColors(pal.cDim, pal.cBlue, pal.cGreen) }
+        monitorGraphs.forEach { it?.setColors(pal.cDim, pal.cBlue, monitorUpColor(pal)) }
     } else {
         updatePlayerWindow(curWs)
         startPlayerCallbacks()
@@ -337,7 +343,7 @@ internal fun MainActivity.buildBottomWindow(ws: Int): LinearLayout {
     monitorColumn.addView(monitorHeader, LinearLayout.LayoutParams(-1, -2))
 
     val graph = NetGraphView(this, sharedNetHistory).also {
-        it.setColors(p.cDim, p.cBlue, p.cGreen)
+        it.setColors(p.cDim, p.cBlue, monitorUpColor(p))
         it.setMetrics(dp(100) / 100f, 10.5f * uiScale * (uiTextSize / 13f))
     }
     monitorGraphs[ws] = graph
@@ -411,7 +417,7 @@ internal fun MainActivity.updateBottomWindowDisplay(ws: Int, animate: Boolean) {
             if (ws == curWs && activityResumed) startPlayerCallbacks()
         } else {
             updateMonitorSummary(ws)
-            monitorGraphs[ws]?.setColors(pal.cDim, pal.cBlue, pal.cGreen)
+            monitorGraphs[ws]?.setColors(pal.cDim, pal.cBlue, monitorUpColor(pal))
         }
         win.alpha = 1f
         win.requestLayout()

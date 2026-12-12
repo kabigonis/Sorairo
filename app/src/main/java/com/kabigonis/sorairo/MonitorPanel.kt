@@ -291,12 +291,13 @@ private fun MainActivity.updateMonitorHeaderFooter(ws: Int) {
         val pk = packetSampler.update(
             SystemClock.elapsedRealtime(), TrafficStats.getTotalRxPackets(), TrafficStats.getTotalTxPackets()
         )
+        val up = monitorUpColor(p)
         val sb = SpannableStringBuilder()
         sb.add("total ", p.cDim).add("\u2193 ", p.cBlue).add(formatBytes(TrafficStats.getTotalRxBytes()), p.cFg)
-            .add("  \u2191 ", p.cGreen).add(formatBytes(TrafficStats.getTotalTxBytes()), p.cFg)
+            .add("  \u2191 ", up).add(formatBytes(TrafficStats.getTotalTxBytes()), p.cFg)
             .add("  since boot\n", p.cDim)
         sb.add("peak ", p.cDim).add("\u2193 ", p.cBlue).add(formatSpeed(windowMax(h.down, h.count).toLong()), p.cFg)
-            .add("  \u2191 ", p.cGreen).add(formatSpeed(windowMax(h.up, h.count).toLong()), p.cFg)
+            .add("  \u2191 ", up).add(formatSpeed(windowMax(h.up, h.count).toLong()), p.cFg)
             .add("  ", p.cDim).add(if (pk < 0L) "-- pkt/s" else "$pk pkt/s", p.cFg)
         footer.text = sb
     }
