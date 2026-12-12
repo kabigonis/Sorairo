@@ -176,7 +176,14 @@ internal fun MainActivity.showNetworkPanel() {
     val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     titles.addView(title)
     titles.addView(subtitle)
-    head.addView(titles)
+    head.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+    val speedo = SpeedoIconView(this, p.cFg).apply {
+        setOnClickListener {
+            dialog?.dismiss()
+            showSpeedTest()
+        }
+    }
+    head.addView(speedo, LinearLayout.LayoutParams(dp(26), dp(26)))
     root.addView(head)
     root.addView(View(this).apply { setBackgroundColor(p.cDim and 0x00FFFFFF or (0x44 shl 24)) },
         LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(14); bottomMargin = dp(12) })
