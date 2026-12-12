@@ -213,44 +213,15 @@ internal fun MainActivity.protectedWallpaperIds(): Set<String> = buildSet {
 internal fun MainActivity.importWallpaper(uri: Uri, source: String): WallpaperEntry {
     val sourceFile = File(cacheDir, "wallpaper-import-${UUID.randomUUID()}.tmp")
     try {
+        checkImportSource(uri)
         contentResolver.openInputStream(uri)?.use { input ->
             sourceFile.outputStream().use { output -> input.copyTo(output) }
         } ?: throw IllegalArgumentException("Unable to read image")
         migrateWallpaperLibraryDuplicates()
         val contentHash = sha256File(sourceFile)
         findWallpaperByHash(contentHash)?.let { return it }
+        importAnimatedWallpaper(sourceFile, uri, source, contentHash)?.let { return it }
         val mime = contentResolver.getType(uri)?.lowercase(Locale.ROOT).orEmpty()
-        val hintedExt = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase(Locale.ROOT).orEmpty()
-        val isVideo = mime.startsWith("video/") || hintedExt in setOf("mp4", "webm", "mkv", "mov", "3gp", "m4v")
-        val isGif = mime == "image/gif" || hintedExt == "gif"
-        if (isVideo || isGif) {
-            require(sourceFile.length() in 1..(100L * 1024L * 1024L)) { "animated wallpaper must be under 100 MB" }
-            val extension = if (isGif) "gif" else when (mime.substringAfter('/', "")) {
-                "webm" -> "webm"; "quicktime" -> "mov"; "3gpp" -> "3gp"; "x-matroska" -> "mkv"; else -> "mp4"
-            }
-            if (isGif) {
-                require(sourceFile.inputStream().use { input -> input.read() == 'G'.code && input.read() == 'I'.code && input.read() == 'F'.code }) { "invalid GIF file" }
-            } else {
-                val retriever = android.media.MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(sourceFile.absolutePath)
-                    require(retriever.getFrameAtTime() != null) { "unsupported or invalid video" }
-                } finally { retriever.release() }
-            }
-            val id = UUID.randomUUID().toString()
-            val filename = "$id.$extension"
-            val destination = File(wallpaperDir(), filename)
-            sourceFile.copyTo(destination)
-            val entry = WallpaperEntry(id, filename, source, sha256 = contentHash,
-                mediaType = if (isGif) "gif" else "video")
-            synchronized(this) {
-                readWallpaperIndex().firstOrNull { it.sha256 == contentHash }?.let { destination.delete(); return it }
-                val items = readWallpaperIndex()
-                items.add(0, entry)
-                writeWallpaperIndex(items)
-            }
-            return entry
-        }
         require(mime.isEmpty() || mime.startsWith("image/")) { "choose an image, GIF, or video" }
         val orientation = ExifInterface(sourceFile.absolutePath).getAttributeInt(
             ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL
@@ -603,30 +574,12 @@ internal fun MainActivity.loadWallpaperFromLibrary() {
     showWallpaperBitmap(entry, false)
 }
 
-internal fun MainActivity.clearWallpaperVideoPreview() {
-    wallpaperVideoView?.let { view ->
-        (view.parent as? ViewGroup)?.removeView(view)
-        runCatching { view.stopPlayback() }
-    }
-    wallpaperVideoView = null
-    if (wallInitialized) wall.visibility = View.VISIBLE
-}
+internal fun MainActivity.clearWallpaperVideoPreview() = clearHomeVideo()
 
 internal fun MainActivity.showWallpaperBitmap(entry: WallpaperEntry, crossfade: Boolean) {
     if (!wallInitialized) return
     if (entry.mediaType == "video") {
-        screenWallpaperCache.remove(entry.id)
-        val parent = wall.parent as? ViewGroup ?: return
-        clearWallpaperVideoPreview()
-        val index = parent.indexOfChild(wall).coerceAtLeast(0)
-        val video = android.widget.VideoView(this).apply {
-            setBackgroundColor(Color.BLACK)
-            setOnPreparedListener { mp -> mp.isLooping = true; start() }
-            setVideoURI(Uri.fromFile(File(wallpaperDir(), entry.file)))
-        }
-        parent.addView(video, index, wall.layoutParams)
-        wall.visibility = View.GONE
-        wallpaperVideoView = video
+        showHomeVideo(entry)
         return
     }
     clearWallpaperVideoPreview()
@@ -784,6 +737,7 @@ internal fun MainActivity.fillWallpaperSettings() {
     }
     addTab("theme", "theme")
     addTab("library", "library")
+    addTab("live", "live")
     addTab("online", "online")
     addTab("match", "match")
     addTab("settings", "settings")
@@ -811,6 +765,7 @@ internal fun MainActivity.fillWallpaperSettings() {
         "online" -> innerContent.addView(buildWallhavenSection())
         "match" -> innerContent.addView(buildThemeMatchSection())
         "settings" -> buildWallpaperOptionsSection(innerContent)
+        "live" -> buildLiveWallpaperSection(innerContent)
         else -> buildWallpaperLibrary(innerContent)
     }
 
@@ -830,7 +785,7 @@ internal fun MainActivity.fillWallpaperSettings() {
 
 internal fun MainActivity.buildWallpaperLibrary(target: LinearLayout) {
     val p = pal
-    val entries = readWallpaperIndex()
+    val entries = readWallpaperIndex().filter { it.mediaType == "image" } // animated: see the live tab
     val groups = linkedMapOf<String, MutableList<WallpaperEntry>>()
     entries.forEach { entry ->
         val label = when {

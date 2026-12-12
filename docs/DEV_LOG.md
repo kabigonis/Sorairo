@@ -10,6 +10,18 @@ James is online and working on this project on weekends (Sat and Sun).
 
 > Scope and accuracy: this log combines the repository's GitHub PR/commit history, the prior development notes in `docs/devlog/`, and the project work explicitly discussed in ChatGPT. CI success is recorded separately from physical tablet testing. Where the available record does not establish a device-test result, it is marked as not recorded rather than assumed.
 
+## 12 December 2026 — Live wallpapers (task from Manas)
+
+Status: **in review, untested** (not compiled when written; CI and tablet checks pending).
+
+- Video wallpaper: `setDisplay` replaced by `setSurface` (`setDisplay` asks to keep the screen on, which wallpaper surfaces reject; the old code swallowed that error). Muted, centre-crop, pauses when hidden / screen off / battery saver.
+- GIF wallpaper: `AnimatedImageDrawable` on API 28+, `Movie` fallback on 26-27, centre-crop.
+- Import checks moved to `LiveMedia.kt` / `LiveImport.kt`; a refused file shows a reason.
+- New `live` tab; animated items left the `library` tab.
+- Size limits (video 300 MB, GIF 100 MB) are provisional. Big-file timing on the tablet: **not started**.
+- Separate patch 0002: mute the in-app video preview so it doesn't take audio focus.
+- Open: MainActivity.kt still shows a second, generic "couldn't add wallpaper" message (needs Manas's OK to edit).
+
 ## 30 November 2026 — Side workspaces, monitor, app ID, and ADB guide
 
 ### PR #97 — Side-bar workspaces and wallpaper parallax
