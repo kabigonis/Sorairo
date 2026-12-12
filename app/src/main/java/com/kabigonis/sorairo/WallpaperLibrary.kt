@@ -574,45 +574,12 @@ internal fun MainActivity.loadWallpaperFromLibrary() {
     showWallpaperBitmap(entry, false)
 }
 
-internal fun MainActivity.clearWallpaperVideoPreview() {
-    wallpaperVideoView?.let { view ->
-        (view.parent as? ViewGroup)?.removeView(view)
-        runCatching { view.stopPlayback() }
-    }
-    wallpaperVideoView = null
-    if (wallInitialized) wall.visibility = View.VISIBLE
-}
+internal fun MainActivity.clearWallpaperVideoPreview() = clearHomeVideo()
 
 internal fun MainActivity.showWallpaperBitmap(entry: WallpaperEntry, crossfade: Boolean) {
     if (!wallInitialized) return
     if (entry.mediaType == "video") {
-        screenWallpaperCache.remove(entry.id)
-        val parent = wall.parent as? ViewGroup ?: return
-        clearWallpaperVideoPreview()
-        val index = parent.indexOfChild(wall).coerceAtLeast(0)
-        val host: ViewGroup = parent
-        val video = android.widget.VideoView(this).apply {
-            // No background colour: it is painted over the video and hides it.
-            // Silent and without audio focus, so music keeps playing.
-            setAudioFocusRequest(android.media.AudioManager.AUDIOFOCUS_NONE)
-            setOnPreparedListener { mp ->
-                mp.setVolume(0f, 0f); mp.isLooping = true; start()
-                // Fill the screen without stretching.
-                val view = this
-                host.post {
-                    if (wallpaperVideoView === view && mp.runCatching { videoWidth > 0 && videoHeight > 0 }.getOrDefault(false)) {
-                        val fit = coverFit(mp.videoWidth, mp.videoHeight, host.width, host.height)
-                        view.layoutParams = FrameLayout.LayoutParams(
-                            kotlin.math.ceil(mp.videoWidth * fit.scale).toInt(),
-                            kotlin.math.ceil(mp.videoHeight * fit.scale).toInt(), Gravity.CENTER)
-                    }
-                }
-            }
-            setVideoURI(Uri.fromFile(File(wallpaperDir(), entry.file)))
-        }
-        parent.addView(video, index, wall.layoutParams)
-        wall.visibility = View.GONE
-        wallpaperVideoView = video
+        showHomeVideo(entry)
         return
     }
     clearWallpaperVideoPreview()
