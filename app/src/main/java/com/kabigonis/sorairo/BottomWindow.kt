@@ -16,6 +16,18 @@ import com.kabigonis.sorairo.MainActivity.Companion.POWERAMP_PACKAGE
 import com.kabigonis.sorairo.MainActivity.Companion.POWERAMP_EXTRA_SHUFFLE
 import com.kabigonis.sorairo.MainActivity.Companion.POWERAMP_EXTRA_REPEAT
 
+internal const val MONITOR_HEADER_TAG = "monitor_header"
+internal const val MONITOR_FOOTER_TAG = "monitor_footer"
+// Window heights (dp, before UI scale) below which the monitor hides its footer / header.
+private const val MONITOR_FOOTER_MIN_DP = 250
+private const val MONITOR_HEADER_MIN_DP = 180
+
+/** Upload colour of the monitor graph: the theme's ANSI magenta, moved only as far as needed to read on the background. */
+internal fun monitorUpColor(p: MainActivity.Pal): Int =
+    Contrast.ensure(p.cAnsi[5], p.cBg or (0xFF shl 24), MONITOR_UP_MIN_CONTRAST)
+
+private const val MONITOR_UP_MIN_CONTRAST = 3.0
+
 // Bottom window (monitor / player) construction and switching.
 // Moved verbatim from MainActivity.kt as extension functions on MainActivity.
 
@@ -29,7 +41,7 @@ internal fun MainActivity.updateBottomWindowRuntime() {
         stopPlayerCallbacks()
         updateMonitorSummary(curWs)
         monitorLastSummaryT = SystemClock.elapsedRealtime()
-        monitorGraphs.forEach { it?.setColors(pal.cDim, pal.cBlue, pal.cGreen) }
+        monitorGraphs.forEach { it?.setColors(pal.cDim, pal.cBlue, monitorUpColor(pal)) }
     } else {
         updatePlayerWindow(curWs)
         startPlayerCallbacks()
@@ -318,11 +330,34 @@ internal fun MainActivity.buildBottomWindow(ws: Int): LinearLayout {
     monitorColumn.addView(summary, LinearLayout.LayoutParams(-1, -2))
     bottomMonitorColumns[ws] = monitorColumn
 
+    // Header (network, band, IP) above the graph and footer (totals since boot, peak, packets/s) below it.
+    // They are found again through their tags by updateMonitorSummary, so no extra state is kept.
+    val monitorHeader = txt(10.5f, p.cDim).apply {
+        tag = MONITOR_HEADER_TAG
+        typeface = Typeface.MONOSPACE
+        includeFontPadding = false
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(0, dp(6), 0, dp(2))
+    }
+    monitorColumn.addView(monitorHeader, LinearLayout.LayoutParams(-1, -2))
+
     val graph = NetGraphView(this, sharedNetHistory).also {
-        it.setColors(p.cDim, p.cBlue, p.cGreen)
+        it.setColors(p.cDim, p.cBlue, monitorUpColor(p))
+        it.setMetrics(dp(100) / 100f, 10.5f * uiScale * (uiTextSize / 13f))
     }
     monitorGraphs[ws] = graph
     monitorColumn.addView(graph, LinearLayout.LayoutParams(-1, 0, 1f))
+
+    val monitorFooter = txt(10f, p.cDim).apply {
+        tag = MONITOR_FOOTER_TAG
+        typeface = Typeface.MONOSPACE
+        includeFontPadding = false
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(0, dp(4), 0, 0)
+    }
+    monitorColumn.addView(monitorFooter, LinearLayout.LayoutParams(-1, -2))
 
     if (bottomWindowFor(ws) == "monitor") {
         win.addView(monitorColumn, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -338,6 +373,9 @@ internal fun MainActivity.buildBottomWindow(ws: Int): LinearLayout {
         val showQueue = availableHeight >= dp(200)
         queueLabel.visibility = if (showQueue) View.VISIBLE else View.GONE
         queueScroll.visibility = if (showQueue) View.VISIBLE else View.GONE
+        // Small window: drop the footer first, then the header, so the graph keeps the space.
+        monitorFooter.visibility = if (availableHeight >= dp(MONITOR_FOOTER_MIN_DP)) View.VISIBLE else View.GONE
+        monitorHeader.visibility = if (availableHeight >= dp(MONITOR_HEADER_MIN_DP)) View.VISIBLE else View.GONE
     }
     return win
 }
@@ -379,7 +417,7 @@ internal fun MainActivity.updateBottomWindowDisplay(ws: Int, animate: Boolean) {
             if (ws == curWs && activityResumed) startPlayerCallbacks()
         } else {
             updateMonitorSummary(ws)
-            monitorGraphs[ws]?.setColors(pal.cDim, pal.cBlue, pal.cGreen)
+            monitorGraphs[ws]?.setColors(pal.cDim, pal.cBlue, monitorUpColor(pal))
         }
         win.alpha = 1f
         win.requestLayout()

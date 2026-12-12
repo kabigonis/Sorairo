@@ -33,6 +33,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.net.Inet4Address
 
 // System monitor, fastfetch panel and device information helpers.
 // Moved verbatim from MainActivity.kt as extension functions on MainActivity.
@@ -252,13 +253,54 @@ internal fun MainActivity.updateMonitorSummary(ws: Int) {
     } else {
         text.append(line("SD", sdTotal - sdFree, sdTotal)).append("\n")
     }
-    text.append(batteryLine(battery, bm.isCharging, p)).append("\n")
-    text.append(
-        "down ${fmtSpeed(sharedNetHistory.lastDown.toLong())}  " +
-            "up ${fmtSpeed(sharedNetHistory.lastUp.toLong())}  " +
-            "peak ${fmtSpeed(sharedNetHistory.peak.toLong())}"
-    )
+    text.append(batteryLine(battery, bm.isCharging, p))
     view.text = text
+    updateMonitorHeaderFooter(ws)
+}
+
+/** Packets/s from TrafficStats' device-wide counters. State lives here (no Context) so MainActivity is untouched. */
+private val packetSampler = PacketRateSampler()
+
+/** IPv4 address of the real network (under a VPN, not the tunnel), like the Network panel shows. */
+private fun MainActivity.monitorIpv4(vpn: Boolean): String? = try {
+    val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val net = (if (vpn) underlyingNetwork(cm) else null) ?: cm.activeNetwork
+    net?.let { cm.getLinkProperties(it) }?.linkAddresses?.map { it.address }
+        ?.firstOrNull { it is Inet4Address }?.hostAddress
+} catch (_: Exception) {
+    null
+}
+
+/**
+ * Header above the graph: network name (when Android lets us read it), link type, Wi-Fi band, IPv4.
+ * Footer below it: totals since boot, peak over the graph window, packets per second. Real data only.
+ */
+private fun MainActivity.updateMonitorHeaderFooter(ws: Int) {
+    val col = bottomMonitorColumns[ws] ?: return
+    val p = pal
+    col.findViewWithTag<TextView>(MONITOR_HEADER_TAG)?.let { header ->
+        val st = netState()
+        val parts = if (!st.connected) listOf("offline") else listOfNotNull(
+            st.ssid, netLabel(), wifiBandLabel(st.onWifi), monitorIpv4(st.vpn)
+        )
+        val s = parts.joinToString(" \u00b7 ")
+        if (header.text.toString() != s) header.text = s
+    }
+    col.findViewWithTag<TextView>(MONITOR_FOOTER_TAG)?.let { footer ->
+        val h = sharedNetHistory
+        val pk = packetSampler.update(
+            SystemClock.elapsedRealtime(), TrafficStats.getTotalRxPackets(), TrafficStats.getTotalTxPackets()
+        )
+        val up = monitorUpColor(p)
+        val sb = SpannableStringBuilder()
+        sb.add("total ", p.cDim).add("\u2193 ", p.cBlue).add(formatBytes(TrafficStats.getTotalRxBytes()), p.cFg)
+            .add("  \u2191 ", up).add(formatBytes(TrafficStats.getTotalTxBytes()), p.cFg)
+            .add("  since boot\n", p.cDim)
+        sb.add("peak ", p.cDim).add("\u2193 ", p.cBlue).add(formatSpeed(windowMax(h.down, h.count).toLong()), p.cFg)
+            .add("  \u2191 ", up).add(formatSpeed(windowMax(h.up, h.count).toLong()), p.cFg)
+            .add("  ", p.cDim).add(if (pk < 0L) "-- pkt/s" else "$pk pkt/s", p.cFg)
+        footer.text = sb
+    }
 }
 
 internal fun MainActivity.fetchText(): SpannableStringBuilder {
@@ -459,11 +501,8 @@ internal fun MainActivity.fetchInto(sb: SpannableStringBuilder) {
     sb.add("\ntype help for commands\n", p.cDim)
 }
 
-internal fun MainActivity.fmtSpeed(b: Long): String = when {
-    b >= 1024 * 1024 -> "%.1f MB/s".format(b / 1048576.0)
-    b >= 1024 -> "${b / 1024} KB/s"
-    else -> "$b B/s"
-}
+/** Rates are shown in bytes per second (B/s, KB/s, MB/s, 1024-based), here and in the monitor graph. */
+internal fun MainActivity.fmtSpeed(b: Long): String = formatSpeed(b)
 
 internal fun MainActivity.headphones(): String? {
     return try {
