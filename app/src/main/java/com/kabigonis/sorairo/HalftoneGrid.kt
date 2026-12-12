@@ -65,11 +65,12 @@ internal object Halftone {
 /** Round-number axis scale in the units used by the monitor (1024-based B/s, KB/s, MB/s, like fmtSpeed). */
 internal class AxisScale(val maxBytes: Float, val unitBytes: Float, val unitName: String) {
     /** Label for the tick at [frac] of the axis (0 = bottom, 1 = top). */
-    fun tickLabel(frac: Float): String {
+    fun tickLabel(frac: Float, withUnit: Boolean = true): String {
         if (frac <= 0f) return "0"
         val v = maxBytes * frac / unitBytes
         val whole = abs(v - v.roundToInt()) < 0.05f
-        return (if (whole) "${v.roundToInt()}" else "%.1f".format(v)) + " " + unitName
+        val num = if (whole) "${v.roundToInt()}" else "%.1f".format(v)
+        return if (withUnit) "$num $unitName" else num
     }
 }
 
@@ -113,6 +114,73 @@ internal fun windowMax(values: FloatArray, count: Int): Float {
     return m
 }
 
+/** Largest of the newest [k] samples of a ring buffer (next write slot [head], [count] valid). 0 when none. */
+internal fun recentMax(values: FloatArray, count: Int, head: Int, k: Int): Float {
+    val ring = values.size
+    if (ring == 0) return 0f
+    val n = count.coerceIn(0, ring)
+    var m = 0f
+    for (i in 1..min(k.coerceAtLeast(0), n)) {
+        val v = values[((head - i) % ring + ring) % ring]
+        if (v > m) m = v
+    }
+    return m
+}
+
+/** A piece of text and which colour role it is drawn in (see [TextRole]). */
+internal class TextSeg(val text: String, val role: Int)
+
+/** Colour roles for monitor text; the view maps them to theme colours. */
+internal object TextRole {
+    const val DIM = 0
+    const val FG = 1
+    const val DOWN = 2
+    const val UP = 3
+}
+
+/**
+ * Row layout of the monitor graph, from pieces/network-traffic.js (23 rows): header 1 + divider 1, download label 1,
+ * download graph 8, blank 1, upload label 1, upload graph 6, blank 1, divider 1, footer 2. The row height is the
+ * window height divided by the row count. A short window drops the footer first, then the header, then the upload graph.
+ */
+internal class MonitorLayout(
+    val rows: Int,
+    val rowPx: Float,
+    val showHeader: Boolean,
+    val showFooter: Boolean,
+    val showUpload: Boolean
+) {
+    private val o = if (showHeader) 2 else 0
+    val headerRow = if (showHeader) 0 else -1
+    val headerDividerRow = if (showHeader) 1 else -1
+    val downLabelRow = o
+    val downGraphRow = o + 1
+    val upLabelRow = if (showUpload) o + 10 else -1
+    val upGraphRow = if (showUpload) o + 11 else -1
+    val footerDividerRow = if (showFooter) o + 18 else -1
+    val footerRow = if (showFooter) o + 19 else -1
+
+    companion object {
+        const val DOWN_GRAPH_ROWS = 8
+        const val UP_GRAPH_ROWS = 6
+        /** Share of the width taken by the graph; the rest is the axis. */
+        const val GRAPH_WIDTH_FRACTION = 0.85f
+        private val STEPS = arrayOf(
+            intArrayOf(23, 1, 1, 1), intArrayOf(19, 1, 0, 1), intArrayOf(17, 0, 0, 1), intArrayOf(9, 0, 0, 0)
+        )
+
+        /** The fullest layout whose rows are at least [minRowPx] high, or null when even the smallest is too tall. */
+        fun choose(heightPx: Float, minRowPx: Float): MonitorLayout? {
+            if (heightPx.isNaN() || heightPx <= 0f) return null
+            for (st in STEPS) {
+                val rowPx = heightPx / st[0]
+                if (rowPx >= minRowPx) return MonitorLayout(st[0], rowPx, st[1] == 1, st[2] == 1, st[3] == 1)
+            }
+            return null
+        }
+    }
+}
+
 /** Turns a ring buffer of samples into a grid of dot levels. */
 internal object HalftoneGraph {
     /** Rows above the line over which the edge fades in (the soft fringe above the line). */
@@ -150,15 +218,34 @@ internal object HalftoneGraph {
         return if (r > 0f) r else 0f
     }
 
+    /** The graph scrolls this many columns a second (the reference piece does about 8). */
+    const val SCROLL_COLS_PER_SEC = 8f
+
+    /** Samples (seconds) per column: 1/8, or slower if the columns would not fit in the stored history. */
+    fun samplesPerCol(cols: Int, historySize: Int): Float =
+        if (cols <= 1) 0f else min(1f / SCROLL_COLS_PER_SEC, (historySize - 1).coerceAtLeast(1).toFloat() / (cols - 1))
+
+    /**
+     * Sample position shown at the right edge, [elapsedSec] after the newest of [count] samples arrived. The graph
+     * lags one sample behind so it only interpolates and never extrapolates, and it moves in whole columns
+     * (1/[SCROLL_COLS_PER_SEC] s steps), like the reference. Continuous across a new sample.
+     */
+    fun newestPosition(count: Int, elapsedSec: Float): Float = when {
+        count <= 0 -> -1f
+        count == 1 -> 0f
+        else -> (count - 2) + floor(elapsedSec.coerceIn(0f, 1f) * SCROLL_COLS_PER_SEC) / SCROLL_COLS_PER_SEC
+    }
+
     /**
      * Fills [out] (row-major, row 0 on top, size >= cols * rows) with a dot level per cell, or Halftone.NONE.
      *
      * [values] is a ring buffer of [values].size slots whose next write slot is [head]; [count] of them are valid.
-     * The newest sample is on the right edge and the grid spans [windowSamples] samples, so a short history only
-     * fills the right part. [maxValue] is the value at the top row. Safe for empty/short history and tiny grids.
+     * Column c shows the sample position [newestPos] - (cols - 1 - c) * [samplesPerCol]; columns before the oldest
+     * sample stay empty, so a short history fills only the right part. [maxValue] is the value at the top row.
+     * Safe for empty/short history and tiny grids.
      */
     fun fill(
-        values: FloatArray, count: Int, head: Int, windowSamples: Int,
+        values: FloatArray, count: Int, head: Int, newestPos: Float, samplesPerCol: Float,
         maxValue: Float, cols: Int, rows: Int, out: ByteArray
     ) {
         if (cols <= 0 || rows <= 0) return
@@ -167,15 +254,14 @@ internal object HalftoneGraph {
         java.util.Arrays.fill(out, 0, need, Halftone.NONE)
         val ring = values.size
         val n = count.coerceIn(0, ring)
-        if (n == 0) return
+        if (n == 0 || newestPos.isNaN()) return
         val oldest = ((head - n) % ring + ring) % ring
         val maxV = if (maxValue.isNaN() || maxValue <= 0f) 1f else maxValue
-        val span = (windowSamples.coerceAtLeast(2) - 1).toFloat()
+        val spc = if (samplesPerCol.isNaN() || samplesPerCol < 0f) 0f else samplesPerCol
         for (c in 0 until cols) {
-            val back = if (cols > 1) (cols - 1 - c) * span / (cols - 1) else 0f
-            val pos = (n - 1) - back
+            val pos = newestPos - (cols - 1 - c) * spc
             if (pos < -0.001f) continue // before the oldest sample
-            val v = min(sampleAt(values, ring, oldest, n, max(pos, 0f)), maxV)
+            val v = min(sampleAt(values, ring, oldest, n, pos.coerceIn(0f, (n - 1).toFloat())), maxV)
             val lineRow = (rows - 1) * (1f - v / maxV)
             for (r in 0 until rows) {
                 val lvl = Halftone.level(coverage(r - lineRow), c, r)

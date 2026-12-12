@@ -1,12 +1,17 @@
 package com.kabigonis.sorairo
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.util.TypedValue
+import android.os.SystemClock
+import android.util.Log
 import android.view.View
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 
 // Network graph views and bar helper.
 //
@@ -57,13 +62,20 @@ class NetGraphHistory {
 }
 
 /**
- * Download and upload graphs drawn as halftone dots: big dots on the line, small dim dots below it, a scale on the
- * right. Colours: [setColors] (grid/text, download, upload) comes from the theme. Sizes: [setMetrics] (optional).
+ * The whole network page, drawn on one canvas in the proportions of the reference piece (23 rows, see
+ * [MonitorLayout]): header, download graph, upload graph, footer. Graphs are halftone dots (big on the line, small
+ * and dim below it); the graph takes 85% of the width and the axis (a line and three labels) the rest.
  *
- * Redraws only when a new history sample arrives (once a second), the size changes or the colours change. The
- * grid, dot coordinates and label strings are rebuilt then into buffers allocated on size change; steady-state
- * onDraw allocates nothing and issues at most 8 drawPoints calls plus a few drawText/drawLine calls.
- * [lastDotCount] is the number of dots drawn in the last frame.
+ * Colours: [setColors] (dim text/grid, download, upload) and [setForeground] come from the theme.
+ * Sizes: the row height follows the view height, text follows the row height; [setMetrics] only supplies the dp
+ * size (UI scale included) used for the minimum row height and the text cap.
+ * Text: [setInfo] (header and footer content, real data from MonitorPanel.kt).
+ *
+ * Animation: while the view is shown, its window is visible and the activity is resumed, it redraws about 15 times
+ * a second (FRAME_MS) and scrolls 8 columns a second, interpolating between the 1 Hz history samples. It stops
+ * otherwise. Sampling stays in MainActivity (1 Hz). Per frame the dot grid is rebuilt only when the scroll moved by
+ * a column or a sample arrived; buffers are allocated on size change, strings only when a sample arrives or the
+ * axis changes. [lastDotCount] is the number of dots drawn in the last frame.
  */
 class NetGraphView(
     context: Context,
@@ -73,9 +85,11 @@ class NetGraphView(
         style = Paint.Style.STROKE
         strokeWidth = 1f
     }
+    private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f
+    }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE }
-    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE }
-    private val labelPaints = arrayOf(Paint(textPaint), Paint(textPaint))
     private val dotPaints = Array(2) {
         Array(LEVEL_COUNT) {
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -85,63 +99,158 @@ class NetGraphView(
         }
     }
     private val seriesColor = intArrayOf(Color.WHITE, Color.WHITE)
-    private var gridColor = Color.GRAY
+    private var dimColor = Color.GRAY
+    private var fgColor = Color.WHITE
 
-    // metrics
+    // header and footer content
+    private var headerName = ""
+    private var headerIp = ""
+    private var headerRight = ""
+    private var footer1: List<TextSeg> = emptyList()
+    private var footer2: List<TextSeg> = emptyList()
+
     private var dpPx = resources.displayMetrics.density
-    private var textPx = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_SP, 10f, resources.displayMetrics
-    )
 
     // layout (pixels)
+    private var layout: MonitorLayout? = null
+    private var rowPx = 0f
+    private var textPx = 0f
+    private var charW = 0f
     private var step = 0f
     private var cols = 0
-    private val panelRows = IntArray(2)
-    private val panelTop = FloatArray(2) // top of the dots area of each panel
-    private val panelLabelBase = FloatArray(2) // text baseline of each panel's label
-    private var plotRight = 0f
-    private var gutterX = 0f
-    private var showScale = false
+    private var samplesPerCol = 0f
+    private var graphLineX = 0f
+    private var showUnit = true
+    private var showTicks = true
     private var panelCount = 0
+    private val panelRows = IntArray(2)
+    private val panelTop = FloatArray(2)
 
     // buffers, reallocated only when the grid gets bigger
     private var capacity = 0
     private var levels = arrayOf(ByteArray(0), ByteArray(0))
     private var points = Array(2) { Array(LEVEL_COUNT) { FloatArray(0) } }
     private val pointCount = Array(2) { IntArray(LEVEL_COUNT) }
-    private val labels = arrayOf("", "")
+    private val rateText = arrayOf("--", "--")
     private val ticks = Array(2) { arrayOf("", "", "") }
+    private val tickScaleMax = floatArrayOf(-1f, -1f)
 
     private var dirty = true
     private var builtPushT = -1L
+    private var builtNewest = Float.NaN
+
     var lastDotCount = 0
         private set
 
+    // animation
+    private var resumed = true
+    private var animating = false
+    private var lifecycle: Lifecycle? = null
+    private val lifecycleObserver = object : LifecycleEventObserver {
+        override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> { resumed = true; updateAnimation() }
+                Lifecycle.Event.ON_PAUSE -> { resumed = false; updateAnimation() }
+                else -> Unit
+            }
+        }
+    }
+    private val frameTick = object : Runnable {
+        override fun run() {
+            if (!animating) return
+            invalidate()
+            postDelayed(this, FRAME_MS)
+        }
+    }
+
+    // frame statistics, logged every STAT_MS (adb logcat -s NetGraph)
+    private var statStart = 0L
+    private var statFrames = 0
+    private var statBuilds = 0
+    private var statBuildNs = 0L
+    private var statDrawNs = 0L
+
     fun setColors(grid: Int, d: Int, u: Int) {
-        gridColor = grid
+        dimColor = grid
         seriesColor[0] = d
         seriesColor[1] = u
         gridPaint.color = grid
-        tickPaint.color = grid
-        for (s in 0..1) {
-            labelPaints[s].color = seriesColor[s]
-            for (l in 0 until LEVEL_COUNT) {
-                dotPaints[s][l].color = (seriesColor[s] and 0x00FFFFFF) or (LEVEL_ALPHA[l] shl 24)
-            }
+        dividerPaint.color = (grid and 0x00FFFFFF) or (0x80 shl 24)
+        for (s in 0..1) for (l in 0 until LEVEL_COUNT) {
+            dotPaints[s][l].color = (seriesColor[s] and 0x00FFFFFF) or (LEVEL_ALPHA[l] shl 24)
         }
         invalidate()
     }
 
-    /**
-     * [dpPx]: pixels per dp including the UI scale; [textSp]: label size in sp (already scaled like the other
-     * monitor text). Optional; without it the view uses plain density and 10sp.
-     */
-    fun setMetrics(dpPx: Float, textSp: Float) {
-        this.dpPx = dpPx.coerceAtLeast(0.5f)
-        textPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textSp, resources.displayMetrics)
-        dirty = true
-        requestLayout()
+    /** Bright colour for numbers (rates, totals, network name). */
+    fun setForeground(fg: Int) {
+        fgColor = fg
         invalidate()
+    }
+
+    /** [dpPx]: pixels per dp including the UI scale. Optional; without it the view uses plain density. */
+    fun setMetrics(dpPx: Float) {
+        this.dpPx = dpPx.coerceAtLeast(0.5f)
+        dirty = true
+        invalidate()
+    }
+
+    /** Header (left: network name and IP, right: link speed and band) and the two footer lines. */
+    internal fun setInfo(name: String, ip: String, right: String, line1: List<TextSeg>, line2: List<TextSeg>) {
+        headerName = name
+        headerIp = ip
+        headerRight = right
+        footer1 = line1
+        footer2 = line2
+        invalidate()
+    }
+
+    // ---- animation control ----
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        var c: Context? = context
+        while (c != null && c !is LifecycleOwner && c is ContextWrapper) c = c.baseContext
+        lifecycle = (c as? LifecycleOwner)?.lifecycle
+        lifecycle?.let {
+            resumed = it.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            it.addObserver(lifecycleObserver)
+        }
+        updateAnimation()
+    }
+
+    override fun onDetachedFromWindow() {
+        lifecycle?.removeObserver(lifecycleObserver)
+        lifecycle = null
+        stopAnimation()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        updateAnimation()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        updateAnimation()
+    }
+
+    private fun updateAnimation() {
+        val should = resumed && isAttachedToWindow && isShown && windowVisibility == VISIBLE
+        if (should == animating) return
+        if (should) {
+            animating = true
+            invalidate()
+            postDelayed(frameTick, FRAME_MS)
+        } else {
+            stopAnimation()
+        }
+    }
+
+    private fun stopAnimation() {
+        animating = false
+        removeCallbacks(frameTick)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -149,114 +258,210 @@ class NetGraphView(
         dirty = true
     }
 
+    // ---- layout ----
+
     private fun layoutGrid(w: Float, h: Float) {
-        step = CELL_DP * dpPx / Halftone.DENSITY
-        textPaint.textSize = textPx
-        tickPaint.textSize = textPx * 0.9f
-        for (p in labelPaints) p.textSize = textPx
-        for (s in 0..1) for (l in 0 until LEVEL_COUNT) {
-            val p = dotPaints[s][l]
-            p.strokeWidth = (2f * Halftone.radius(l, step)).coerceAtLeast(1f)
-        }
-        val gutterW = tickPaint.measureText("1000 KB/s") + 4f * dpPx
-        showScale = w >= gutterW + 120f * dpPx
-        val plotW = if (showScale) w - gutterW else w
-        cols = (plotW / step).toInt().coerceIn(0, MAX_COLS)
-        plotRight = cols * step
-        gutterX = plotRight + 3f * dpPx
         panelCount = 0
-        if (cols < MIN_COLS || h <= 0f) return
-        val labelH = textPx * 1.3f
-        val gap = 4f * dpPx
-        val twoRows = ((h - 2f * labelH - gap) / step).toInt()
-        if (twoRows >= 2 * MIN_ROWS) {
-            val down = (twoRows * 0.58f).toInt().coerceAtLeast(MIN_ROWS)
-            val up = twoRows - down
-            if (up >= MIN_ROWS) {
-                panelCount = 2
-                panelRows[0] = down
-                panelRows[1] = up
-                panelLabelBase[0] = textPx
-                panelTop[0] = labelH
-                panelLabelBase[1] = labelH + down * step + gap + textPx
-                panelTop[1] = labelH + down * step + gap + labelH
-                return
-            }
+        val lay = MonitorLayout.choose(h, MIN_ROW_DP * dpPx)
+        layout = lay
+        if (lay == null || w <= 0f) return
+        rowPx = lay.rowPx
+        textPx = minOf(rowPx * TEXT_ROW_FRACTION, MAX_TEXT_DP * dpPx)
+        textPaint.textSize = textPx
+        charW = textPaint.measureText("0")
+        step = rowPx / Halftone.DENSITY
+        graphLineX = w * MonitorLayout.GRAPH_WIDTH_FRACTION
+        cols = (graphLineX / step).toInt().coerceIn(0, MAX_COLS)
+        if (cols < MIN_COLS) return
+        samplesPerCol = HalftoneGraph.samplesPerCol(cols, history.size)
+        for (s in 0..1) for (l in 0 until LEVEL_COUNT) {
+            dotPaints[s][l].strokeWidth = (2f * Halftone.radius(l, step)).coerceAtLeast(1f)
         }
-        val oneRows = ((h - labelH) / step).toInt()
-        if (oneRows >= MIN_ROWS) {
-            panelCount = 1
-            panelRows[0] = oneRows
-            panelLabelBase[0] = textPx
-            panelTop[0] = labelH
+        val gutter = w - graphLineX - charW
+        showUnit = textPaint.measureText("1000 KB/s") <= gutter
+        showTicks = textPaint.measureText("1000") <= gutter
+        panelCount = if (lay.showUpload) 2 else 1
+        panelRows[0] = Math.round(MonitorLayout.DOWN_GRAPH_ROWS * Halftone.DENSITY)
+        panelTop[0] = lay.downGraphRow * rowPx + (MonitorLayout.DOWN_GRAPH_ROWS * rowPx - panelRows[0] * step) / 2f
+        if (lay.showUpload) {
+            panelRows[1] = Math.round(MonitorLayout.UP_GRAPH_ROWS * Halftone.DENSITY)
+            panelTop[1] = lay.upGraphRow * rowPx + (MonitorLayout.UP_GRAPH_ROWS * rowPx - panelRows[1] * step) / 2f
         }
-    }
-
-    private fun ensureCapacity() {
         var need = 0
-        for (p in 0 until panelCount) need = maxOf(need, cols * panelRows[p])
-        if (need <= capacity) return
-        capacity = need
-        levels = arrayOf(ByteArray(need), ByteArray(need))
-        points = Array(2) { Array(LEVEL_COUNT) { FloatArray(need * 2) } }
+        for (s in 0 until panelCount) need = maxOf(need, cols * panelRows[s])
+        if (need > capacity) {
+            capacity = need
+            levels = arrayOf(ByteArray(need), ByteArray(need))
+            points = Array(2) { Array(LEVEL_COUNT) { FloatArray(need * 2) } }
+        }
+        tickScaleMax[0] = -1f
+        tickScaleMax[1] = -1f
     }
 
-    /** Recomputes everything that depends on the history, size or metrics. Runs at most once per new sample. */
-    private fun rebuild() {
-        layoutGrid(width.toFloat(), height.toFloat())
-        ensureCapacity()
+    /** Recomputes the dot grid for the current scroll position. */
+    private fun rebuild(newest: Float, sampleChanged: Boolean) {
         val n = history.count
         val src = arrayOf(history.down, history.up)
         val last = floatArrayOf(history.lastDown, history.lastUp)
+        val visible = Math.ceil(((cols - 1) * samplesPerCol).toDouble()).toInt() + 2
         for (s in 0 until panelCount) {
-            val scale = axisScaleFor(maxOf(windowMax(src[s], n), MIN_PEAK))
-            HalftoneGraph.fill(src[s], n, history.head, history.size, scale.maxBytes, cols, panelRows[s], levels[s])
+            val peak = maxOf(recentMax(src[s], n, history.head, visible), MIN_PEAK)
+            val scale = axisScaleFor(peak)
+            HalftoneGraph.fill(src[s], n, history.head, newest, samplesPerCol, scale.maxBytes, cols, panelRows[s], levels[s])
             for (l in 0 until LEVEL_COUNT) {
                 pointCount[s][l] = HalftoneGraph.collectPoints(
                     levels[s], cols, panelRows[s], l, 0f, panelTop[s], step, points[s][l]
                 )
             }
-            labels[s] = (if (s == 0) "\u2193 down " else "\u2191 up ") +
-                (if (n == 0) "--" else formatSpeed(last[s].toLong()))
-            ticks[s][0] = scale.tickLabel(1f)
-            ticks[s][1] = scale.tickLabel(0.5f)
-            ticks[s][2] = scale.tickLabel(0f)
+            if (scale.maxBytes != tickScaleMax[s]) {
+                tickScaleMax[s] = scale.maxBytes
+                ticks[s][0] = scale.tickLabel(1f, showUnit)
+                ticks[s][1] = scale.tickLabel(0.5f, showUnit)
+                ticks[s][2] = scale.tickLabel(0f, showUnit)
+            }
+            if (sampleChanged) rateText[s] = if (n == 0) "--" else formatSpeed(last[s].toLong())
         }
         var total = 0
         for (s in 0 until panelCount) for (l in 0 until LEVEL_COUNT) total += pointCount[s][l]
         lastDotCount = total
-        builtPushT = history.lastPushT
-        dirty = false
+    }
+
+    // ---- drawing ----
+
+    private fun baseline(row: Int) = row * rowPx + rowPx / 2f + textPx * 0.35f
+
+    private fun roleColor(role: Int) = when (role) {
+        TextRole.FG -> fgColor
+        TextRole.DOWN -> seriesColor[0]
+        TextRole.UP -> seriesColor[1]
+        else -> dimColor
+    }
+
+    private fun drawSegs(c: Canvas, segs: List<TextSeg>, y: Float) {
+        var x = 0f
+        for (i in segs.indices) {
+            val seg = segs[i]
+            textPaint.color = roleColor(seg.role)
+            c.drawText(seg.text, x, y, textPaint)
+            x += textPaint.measureText(seg.text)
+        }
+    }
+
+    private fun drawDivider(c: Canvas, row: Int, w: Float) {
+        val y = row * rowPx + rowPx / 2f
+        c.drawLine(0f, y, w, y, dividerPaint)
     }
 
     override fun onDraw(c: Canvas) {
-        if (dirty || builtPushT != history.lastPushT) rebuild()
+        val t0 = System.nanoTime()
+        val w = width.toFloat()
+        val now = SystemClock.elapsedRealtime()
+        if (dirty) {
+            layoutGrid(w, height.toFloat())
+            builtPushT = -1L
+            builtNewest = Float.NaN
+            dirty = false
+        }
+        val lay = layout
+        if (lay == null || panelCount == 0) {
+            statFrames++
+            return
+        }
+        val pushT = history.lastPushT
+        val elapsed = if (pushT > 0L) (now - pushT) / 1000f else 0f
+        val newest = HalftoneGraph.newestPosition(history.count, elapsed)
+        var built = false
+        if (builtPushT != pushT || builtNewest != newest) {
+            rebuild(newest, builtPushT != pushT)
+            builtPushT = pushT
+            builtNewest = newest
+            built = true
+        }
+        val t1 = System.nanoTime()
+
+        textPaint.textSize = textPx
+        if (lay.showHeader) {
+            val y = baseline(lay.headerRow)
+            textPaint.color = fgColor
+            c.drawText(headerName, 0f, y, textPaint)
+            val nameEnd = textPaint.measureText(headerName)
+            textPaint.color = dimColor
+            val ipX = nameEnd + 2f * charW
+            c.drawText(headerIp, ipX, y, textPaint)
+            val rightX = w - textPaint.measureText(headerRight)
+            if (rightX > ipX + textPaint.measureText(headerIp) + 2f * charW) c.drawText(headerRight, rightX, y, textPaint)
+            drawDivider(c, lay.headerDividerRow, w)
+        }
         for (s in 0 until panelCount) {
-            c.drawText(labels[s], 0f, panelLabelBase[s], labelPaints[s])
+            val labelRow = if (s == 0) lay.downLabelRow else lay.upLabelRow
+            val y = baseline(labelRow)
+            textPaint.color = seriesColor[s]
+            c.drawText(if (s == 0) "\u2193 download" else "\u2191 upload", 0f, y, textPaint)
+            textPaint.color = fgColor
+            c.drawText(rateText[s], RATE_COLUMN * charW, y, textPaint)
+
             val top = panelTop[s]
-            val bottom = top + panelRows[s] * step
-            if (showScale) {
-                c.drawLine(plotRight, top, plotRight, bottom, gridPaint)
-                c.drawText(ticks[s][0], gutterX, top + tickPaint.textSize * 0.8f, tickPaint)
-                c.drawText(ticks[s][1], gutterX, (top + bottom) / 2f + tickPaint.textSize * 0.35f, tickPaint)
-                c.drawText(ticks[s][2], gutterX, bottom - 1f, tickPaint)
+            val rows = panelRows[s]
+            val bottom = top + rows * step
+            c.drawLine(graphLineX, top, graphLineX, bottom, gridPaint)
+            if (showTicks) {
+                textPaint.color = dimColor
+                val dy = textPx * 0.35f
+                c.drawText(ticks[s][0], graphLineX + charW, top + step * 0.5f + dy, textPaint)
+                c.drawText(ticks[s][1], graphLineX + charW, (top + bottom) / 2f + dy, textPaint)
+                c.drawText(ticks[s][2], graphLineX + charW, bottom - step * 0.5f + dy, textPaint)
             }
             for (l in 0 until LEVEL_COUNT) {
                 val k = pointCount[s][l]
                 if (k > 0) c.drawPoints(points[s][l], 0, k * 2, dotPaints[s][l])
             }
         }
+        if (lay.showFooter) {
+            drawDivider(c, lay.footerDividerRow, w)
+            drawSegs(c, footer1, baseline(lay.footerRow))
+            drawSegs(c, footer2, baseline(lay.footerRow + 1))
+        }
+
+        val t2 = System.nanoTime()
+        statFrames++
+        if (built) statBuilds++
+        statBuildNs += t1 - t0
+        statDrawNs += t2 - t1
+        if (statStart == 0L) statStart = now
+        if (now - statStart >= STAT_MS) {
+            val f = statFrames.coerceAtLeast(1)
+            Log.d(
+                TAG, String.format(
+                    "%d dots, %d frames in %.1f s (%.1f fps), %d rebuilds; per frame: build %.3f ms (avg), draw calls %.3f ms",
+                    lastDotCount, statFrames, (now - statStart) / 1000f, statFrames * 1000f / (now - statStart),
+                    statBuilds, statBuildNs / 1e6 / f, statDrawNs / 1e6 / f
+                )
+            )
+            statStart = now
+            statFrames = 0
+            statBuilds = 0
+            statBuildNs = 0L
+            statDrawNs = 0L
+        }
     }
 
     private companion object {
+        const val TAG = "NetGraph"
         const val LEVEL_COUNT = 4
         // Alpha per dot level: the smallest dots are dim, the biggest are the full theme colour.
         val LEVEL_ALPHA = intArrayOf(0x66, 0x99, 0xDD, 0xFF)
-        /** Nominal cell size (paintTone's cell) in dp; the dot spacing is this divided by the density. */
-        const val CELL_DP = 6f
+        /** About 15 frames a second, like the reference piece. */
+        const val FRAME_MS = 66L
+        const val STAT_MS = 5000L
+        /** Rows shorter than this (dp) are not drawn: the layout drops the footer, header, upload graph in turn. */
+        const val MIN_ROW_DP = 9f
+        /** Text size as a share of the row height, and its cap in dp. */
+        const val TEXT_ROW_FRACTION = 0.78f
+        const val MAX_TEXT_DP = 15f
+        /** Column (in characters) where the rate number starts after "download" / "upload". */
+        const val RATE_COLUMN = 12f
         const val MAX_COLS = 480
         const val MIN_COLS = 12
-        const val MIN_ROWS = 3
         const val MIN_PEAK = 1024f
     }
 }

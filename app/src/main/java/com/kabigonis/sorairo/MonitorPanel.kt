@@ -206,6 +206,11 @@ private fun batteryLine(pct: Int, charging: Boolean, p: MainActivity.Pal): Spann
 
 internal fun MainActivity.updateMonitorSummary(ws: Int) {
     val view = monitorSummaries[ws] ?: return
+    val graph = monitorGraphs[ws]
+    if (graph != null && graph.visibility == View.VISIBLE) {
+        updateMonitorNetworkInfo(graph) // network page: the graph draws everything else itself
+        return
+    }
     val p = pal
     val mi = ActivityManager.MemoryInfo()
     (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
@@ -255,7 +260,6 @@ internal fun MainActivity.updateMonitorSummary(ws: Int) {
     }
     text.append(batteryLine(battery, bm.isCharging, p))
     view.text = text
-    updateMonitorHeaderFooter(ws)
 }
 
 /** Packets/s from TrafficStats' device-wide counters. State lives here (no Context) so MainActivity is untouched. */
@@ -272,35 +276,38 @@ private fun MainActivity.monitorIpv4(vpn: Boolean): String? = try {
 }
 
 /**
- * Header above the graph: network name (when Android lets us read it), link type, Wi-Fi band, IPv4.
- * Footer below it: totals since boot, peak over the graph window, packets per second. Real data only.
+ * Header and footer of the network page, real data only. Header: network name (or link type) and IPv4 on the left,
+ * link speed and Wi-Fi band on the right. Footer: totals since boot; peak over the stored history and packets/s.
+ * [netLabel] gives "wifi 866M" / "lte" / "eth" / "offline"; the link speed is read back from it so both always agree.
  */
-private fun MainActivity.updateMonitorHeaderFooter(ws: Int) {
-    val col = bottomMonitorColumns[ws] ?: return
-    val p = pal
-    col.findViewWithTag<TextView>(MONITOR_HEADER_TAG)?.let { header ->
-        val st = netState()
-        val parts = if (!st.connected) listOf("offline") else listOfNotNull(
-            st.ssid, netLabel(), wifiBandLabel(st.onWifi), monitorIpv4(st.vpn)
-        )
-        val s = parts.joinToString(" \u00b7 ")
-        if (header.text.toString() != s) header.text = s
-    }
-    col.findViewWithTag<TextView>(MONITOR_FOOTER_TAG)?.let { footer ->
-        val h = sharedNetHistory
-        val pk = packetSampler.update(
-            SystemClock.elapsedRealtime(), TrafficStats.getTotalRxPackets(), TrafficStats.getTotalTxPackets()
-        )
-        val up = monitorUpColor(p)
-        val sb = SpannableStringBuilder()
-        sb.add("total ", p.cDim).add("\u2193 ", p.cBlue).add(formatBytes(TrafficStats.getTotalRxBytes()), p.cFg)
-            .add("  \u2191 ", up).add(formatBytes(TrafficStats.getTotalTxBytes()), p.cFg)
-            .add("  since boot\n", p.cDim)
-        sb.add("peak ", p.cDim).add("\u2193 ", p.cBlue).add(formatSpeed(windowMax(h.down, h.count).toLong()), p.cFg)
-            .add("  \u2191 ", up).add(formatSpeed(windowMax(h.up, h.count).toLong()), p.cFg)
-            .add("  ", p.cDim).add(if (pk < 0L) "-- pkt/s" else "$pk pkt/s", p.cFg)
-        footer.text = sb
-    }
+private fun MainActivity.updateMonitorNetworkInfo(graph: NetGraphView) {
+    val st = netState()
+    val label = netLabel()
+    val type = label.substringBefore(' ')
+    val speed = label.substringAfter(' ', "").removeSuffix("M").toIntOrNull()
+    val name = if (!st.connected) "offline" else st.ssid ?: type
+    val ip = if (st.connected) monitorIpv4(st.vpn) ?: "" else ""
+    val right = if (!st.connected) "" else listOfNotNull(
+        speed?.let { "$it Mbit/s" }, wifiBandLabel(st.onWifi)
+    ).joinToString(" \u00b7 ")
+
+    val h = sharedNetHistory
+    val pk = packetSampler.update(
+        SystemClock.elapsedRealtime(), TrafficStats.getTotalRxPackets(), TrafficStats.getTotalTxPackets()
+    )
+    val line1 = listOf(
+        TextSeg("total ", TextRole.DIM),
+        TextSeg("\u2193 ", TextRole.DOWN), TextSeg(formatBytes(TrafficStats.getTotalRxBytes()), TextRole.FG),
+        TextSeg("  \u2191 ", TextRole.UP), TextSeg(formatBytes(TrafficStats.getTotalTxBytes()), TextRole.FG),
+        TextSeg("  since boot", TextRole.DIM)
+    )
+    val line2 = listOf(
+        TextSeg("peak ", TextRole.DIM),
+        TextSeg("\u2193 ", TextRole.DOWN), TextSeg(formatSpeed(windowMax(h.down, h.count).toLong()), TextRole.FG),
+        TextSeg("  \u2191 ", TextRole.UP), TextSeg(formatSpeed(windowMax(h.up, h.count).toLong()), TextRole.FG),
+        TextSeg("  pkts ", TextRole.DIM), TextSeg(if (pk < 0L) "--" else "$pk/s", TextRole.FG)
+    )
+    graph.setInfo(name, ip, right, line1, line2)
 }
 
 internal fun MainActivity.fetchText(): SpannableStringBuilder {

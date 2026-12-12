@@ -163,9 +163,11 @@ class HalftoneGridTest {
         return Triple(a, minOf(samples.size, size), head)
     }
 
+    /** Whole history spread over the width, newest on the right (what the first version of the graph did). */
     private fun grid(values: FloatArray, count: Int, head: Int, max: Float, cols: Int, rows: Int): ByteArray {
         val out = ByteArray(maxOf(cols * rows, 1))
-        HalftoneGraph.fill(values, count, head, values.size, max, cols, rows, out)
+        val spc = if (cols > 1) (values.size - 1f) / (cols - 1) else 0f
+        HalftoneGraph.fill(values, count, head, count - 1f, spc, max, cols, rows, out)
         return out
     }
 
@@ -241,10 +243,150 @@ class HalftoneGridTest {
         grid(v, 62, 0, 100f, 1, 1)
         grid(v, 62, 0, 100f, 1, 5)
         grid(v, 62, 0, 100f, 5, 1)
-        HalftoneGraph.fill(v, 62, 0, 62, 100f, 0, 5, ByteArray(0))
-        HalftoneGraph.fill(v, 62, 0, 62, 100f, 5, 0, ByteArray(0))
-        HalftoneGraph.fill(v, 62, 0, 62, 100f, 10, 10, ByteArray(3)) // output too small: ignored
-        HalftoneGraph.fill(v, 999, 7, 1, 100f, 10, 10, ByteArray(100)) // count > ring, window < 2
+        HalftoneGraph.fill(v, 62, 0, 61f, 1f, 100f, 0, 5, ByteArray(0))
+        HalftoneGraph.fill(v, 62, 0, 61f, 1f, 100f, 5, 0, ByteArray(0))
+        HalftoneGraph.fill(v, 62, 0, 61f, 1f, 100f, 10, 10, ByteArray(3)) // output too small: ignored
+        HalftoneGraph.fill(v, 999, 7, 61f, 1f, 100f, 10, 10, ByteArray(100)) // count > ring
+        HalftoneGraph.fill(v, 62, 0, Float.NaN, Float.NaN, 100f, 10, 10, ByteArray(100))
+        HalftoneGraph.fill(v, 62, 0, 500f, -3f, 100f, 10, 10, ByteArray(100)) // position past the newest sample
+    }
+
+    // ---- scrolling ----
+
+    @Test fun samplesPerColumnIsAnEighthOfASecondUnlessHistoryIsTooShort() {
+        assertEquals(0.125f, HalftoneGraph.samplesPerCol(70, 62), 1e-6f)
+        assertEquals(0.125f, HalftoneGraph.samplesPerCol(489, 62), 1e-6f)
+        assertEquals(61f / 599f, HalftoneGraph.samplesPerCol(600, 62), 1e-6f) // 600 columns need slower scroll
+        assertEquals(0f, HalftoneGraph.samplesPerCol(1, 62), 0f)
+        assertEquals(0f, HalftoneGraph.samplesPerCol(0, 62), 0f)
+    }
+
+    @Test fun newestPositionMovesInWholeColumnsAndLagsOneSample() {
+        assertEquals(-1f, HalftoneGraph.newestPosition(0, 0.5f), 0f)
+        assertEquals(0f, HalftoneGraph.newestPosition(1, 0.9f), 0f)
+        assertEquals(8f, HalftoneGraph.newestPosition(10, 0f), 0f) // one sample behind the newest (index 9)
+        assertEquals(8.125f, HalftoneGraph.newestPosition(10, 0.13f), 1e-6f)
+        assertEquals(8.125f, HalftoneGraph.newestPosition(10, 0.24f), 1e-6f) // same column until 0.25 s
+        assertEquals(8.25f, HalftoneGraph.newestPosition(10, 0.25f), 1e-6f)
+        assertEquals(8.875f, HalftoneGraph.newestPosition(10, 0.99f), 1e-6f)
+        assertEquals(9f, HalftoneGraph.newestPosition(10, 1f), 0f)
+        assertEquals(9f, HalftoneGraph.newestPosition(10, 7f), 0f) // never extrapolates
+        assertEquals(8f, HalftoneGraph.newestPosition(10, -1f), 0f)
+    }
+
+    @Test fun scrollIsContinuousAcrossANewSample() {
+        // just before the next sample the right edge is at index 9; right after it (count 11) it is still at 9
+        assertEquals(HalftoneGraph.newestPosition(10, 1f), HalftoneGraph.newestPosition(11, 0f), 0f)
+    }
+
+    @Test fun contentMovesOneColumnPerStep() {
+        val v = FloatArray(62) { (it * 16).toFloat() } // rising ramp
+        val cols = 40
+        val rows = 12
+        val spc = HalftoneGraph.samplesPerCol(cols, 62)
+        val a = ByteArray(cols * rows)
+        val b = ByteArray(cols * rows)
+        HalftoneGraph.fill(v, 62, 0, 40f, spc, 1000f, cols, rows, a)
+        HalftoneGraph.fill(v, 62, 0, 40f + spc, spc, 1000f, cols, rows, b)
+        // The column at x in the later frame shows the sample position column x+1 showed before, so the line sits on
+        // the same row (the dither pattern is tied to the grid cell, so allow one row of difference at the fringe).
+        fun lineRow(g: ByteArray, c: Int) = (0 until rows).first { g[it * cols + c].toInt() >= 2 }
+        for (c in 2 until cols - 2) assertTrue(Math.abs(lineRow(a, c + 1) - lineRow(b, c)) <= 1)
+        // and over a full second (8 steps) the same content has moved 8 columns to the left
+        val e = ByteArray(cols * rows)
+        HalftoneGraph.fill(v, 62, 0, 41f, spc, 1000f, cols, rows, e)
+        for (c in 2 until cols - 10) assertTrue(Math.abs(lineRow(a, c + 8) - lineRow(e, c)) <= 1)
+    }
+
+    @Test fun recentMaxLooksOnlyAtTheNewestSamples() {
+        val (v, n, h) = ring(8, 1f, 9f, 2f, 3f, 4f)
+        assertEquals(4f, recentMax(v, n, h, 1), 0f)
+        assertEquals(4f, recentMax(v, n, h, 3), 0f)
+        assertEquals(9f, recentMax(v, n, h, 4), 0f)
+        assertEquals(9f, recentMax(v, n, h, 99), 0f)
+        assertEquals(0f, recentMax(v, n, h, 0), 0f)
+        assertEquals(0f, recentMax(v, 0, 0, 5), 0f)
+        assertEquals(0f, recentMax(FloatArray(0), 0, 0, 5), 0f)
+        // wrapped ring: newest is just before head
+        val w = floatArrayOf(50f, 60f, 7f, 8f)
+        assertEquals(60f, recentMax(w, 4, 2, 4), 0f)
+        assertEquals(8f, recentMax(w, 4, 0, 1), 0f) // head 0: newest is the last slot
+    }
+
+    // ---- row layout ----
+
+    @Test fun fullLayoutHasTheReferenceRows() {
+        val l = MonitorLayout.choose(276f, 12f)!!
+        assertEquals(23, l.rows)
+        assertEquals(12f, l.rowPx, 1e-4f)
+        assertEquals(0, l.headerRow)
+        assertEquals(1, l.headerDividerRow)
+        assertEquals(2, l.downLabelRow)
+        assertEquals(3, l.downGraphRow)
+        assertEquals(12, l.upLabelRow)
+        assertEquals(13, l.upGraphRow)
+        assertEquals(20, l.footerDividerRow)
+        assertEquals(21, l.footerRow)
+        assertEquals(8, MonitorLayout.DOWN_GRAPH_ROWS)
+        assertEquals(6, MonitorLayout.UP_GRAPH_ROWS)
+        assertEquals(0.85f, MonitorLayout.GRAPH_WIDTH_FRACTION, 0f)
+        // graphs do not overlap the labels or the footer
+        assertTrue(l.downGraphRow + 8 < l.upLabelRow)
+        assertTrue(l.upGraphRow + 6 < l.footerDividerRow)
+    }
+
+    @Test fun shortWindowDropsFooterThenHeaderThenUpload() {
+        val min = 12f
+        val noFooter = MonitorLayout.choose(275f, min)!!
+        assertEquals(19, noFooter.rows)
+        assertTrue(noFooter.showHeader && !noFooter.showFooter && noFooter.showUpload)
+        assertEquals(-1, noFooter.footerRow)
+        assertEquals(12, noFooter.upLabelRow)
+
+        val noHeader = MonitorLayout.choose(204f, min)!!
+        assertEquals(17, noHeader.rows)
+        assertTrue(!noHeader.showHeader && !noHeader.showFooter && noHeader.showUpload)
+        assertEquals(-1, noHeader.headerRow)
+        assertEquals(0, noHeader.downLabelRow)
+        assertEquals(1, noHeader.downGraphRow)
+        assertEquals(10, noHeader.upLabelRow)
+
+        val downOnly = MonitorLayout.choose(203f, min)!!
+        assertEquals(9, downOnly.rows)
+        assertTrue(!downOnly.showUpload)
+        assertEquals(-1, downOnly.upLabelRow)
+        assertTrue(downOnly.rowPx >= min)
+
+        assertEquals(null, MonitorLayout.choose(107f, min))
+    }
+
+    @Test fun rowsGrowWithTheWindowAndLayoutNeverUsesRowsBelowTheMinimum() {
+        var h = 1f
+        while (h < 2000f) {
+            val l = MonitorLayout.choose(h, 12f)
+            if (l != null) {
+                assertTrue(l.rowPx >= 12f)
+                assertEquals(h, l.rowPx * l.rows, 1e-2f)
+            }
+            h += 7f
+        }
+        assertEquals(null, MonitorLayout.choose(0f, 12f))
+        assertEquals(null, MonitorLayout.choose(-5f, 12f))
+        assertEquals(null, MonitorLayout.choose(Float.NaN, 12f))
+    }
+
+    @Test fun tickLabelWithoutUnitIsJustTheNumber() {
+        val old = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+        try {
+            val a = axisScaleFor(1500000f)
+            assertEquals("2", a.tickLabel(1f, false))
+            assertEquals("1", a.tickLabel(0.5f, false))
+            assertEquals("0", a.tickLabel(0f, false))
+            assertEquals("2 MB/s", a.tickLabel(1f))
+        } finally {
+            Locale.setDefault(old)
+        }
     }
 
     @Test fun collectPointsReturnsCentresOfTheRequestedLevel() {
