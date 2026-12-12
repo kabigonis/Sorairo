@@ -18,3 +18,19 @@ This build includes animated previews in Sorairo and the Android live-wallpaper 
 - Android's own wallpaper picker controls initial live-wallpaper confirmation and placement. Sorairo cannot silently override the system's choice.
 - Test GIF and video files from local storage first; online theme wallpaper downloads are currently static-image sources.
 - Record device model, Android version, media format, and any relevant logcat errors for failures.
+
+## Tablet checklist (live tab)
+
+- [ ] Short, long (1000+ frames) and large GIFs: smooth, launcher stays responsive, speed matches a browser.
+- [ ] A GIF set to loop a fixed number of times stops on its last frame.
+- [ ] H.264 MP4, vertical, HEVC, WebM, MKV, with audio, with rotation metadata: plays, loops, silent, fills the screen, upright, not stretched.
+- [ ] Poweramp keeps playing while setting, previewing and showing a video wallpaper.
+- [ ] With Sorairo already the live wallpaper, switch video to video, video to GIF, **GIF to video**.
+- [ ] Screen off, another app in front, battery saver: playback stops, then resumes.
+- [ ] Reboot: the wallpaper comes back.
+- [ ] Unsupported or damaged file: a dialog gives the reason, nothing is added or changed.
+- [ ] Rotate the tablet with a GIF and with a video.
+- [ ] Import 150 MB and 300 MB videos; note time and `adb logcat -s SorairoLive`. A 1 GB file must be refused cleanly.
+- [ ] Export a backup with large videos and restore it.
+
+To measure above the limits, raise `MAX_VIDEO_BYTES` / `MAX_GIF_BYTES` in `LiveMedia.kt` in a test build.
