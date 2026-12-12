@@ -590,11 +590,24 @@ internal fun MainActivity.showWallpaperBitmap(entry: WallpaperEntry, crossfade: 
         val parent = wall.parent as? ViewGroup ?: return
         clearWallpaperVideoPreview()
         val index = parent.indexOfChild(wall).coerceAtLeast(0)
+        val host: ViewGroup = parent
         val video = android.widget.VideoView(this).apply {
-            setBackgroundColor(Color.BLACK)
+            // No background colour: it is painted over the video and hides it.
             // Silent and without audio focus, so music keeps playing.
             setAudioFocusRequest(android.media.AudioManager.AUDIOFOCUS_NONE)
-            setOnPreparedListener { mp -> mp.setVolume(0f, 0f); mp.isLooping = true; start() }
+            setOnPreparedListener { mp ->
+                mp.setVolume(0f, 0f); mp.isLooping = true; start()
+                // Fill the screen without stretching.
+                val view = this
+                host.post {
+                    if (wallpaperVideoView === view && mp.runCatching { videoWidth > 0 && videoHeight > 0 }.getOrDefault(false)) {
+                        val fit = coverFit(mp.videoWidth, mp.videoHeight, host.width, host.height)
+                        view.layoutParams = FrameLayout.LayoutParams(
+                            kotlin.math.ceil(mp.videoWidth * fit.scale).toInt(),
+                            kotlin.math.ceil(mp.videoHeight * fit.scale).toInt(), Gravity.CENTER)
+                    }
+                }
+            }
             setVideoURI(Uri.fromFile(File(wallpaperDir(), entry.file)))
         }
         parent.addView(video, index, wall.layoutParams)
