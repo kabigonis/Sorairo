@@ -150,6 +150,36 @@ object CommunityThemes {
     }
 
     /**
+     * Palette suggestions: [theme]'s palette text WITHOUT installing it (nothing is stored here). One request per
+     * file, at HEAD only (install also retries main and master; a scan doesn't, to halve the requests; a theme that
+     * only resolves through those branches just isn't suggested). Same files and same checks as install: colors.toml
+     * first, then alacritty.toml converted the same way, and the text must parse as a palette. Never throws.
+     */
+    internal fun fetchPaletteText(theme: CatalogTheme): PaletteFetch {
+        return try {
+            val base = "https://raw.githubusercontent.com/${theme.owner}/${theme.repo}/HEAD/"
+            val colors = httpGet(base + "colors.toml", MAX_THEME_FILE_BYTES)
+            if (colors != null) {
+                val text = String(colors, Charsets.UTF_8)
+                if (OmarchyThemes.fromColorsToml(theme.id, text) != null) return PaletteFetch.Found(text)
+            }
+            val alacritty = httpGet(base + "alacritty.toml", MAX_THEME_FILE_BYTES)
+            if (alacritty != null) {
+                val map = fromAlacritty(String(alacritty, Charsets.UTF_8))
+                if (map != null) {
+                    val converted = map.entries.joinToString("\n") { "${it.key} = \"${it.value}\"" }
+                    if (OmarchyThemes.fromColorsToml(theme.id, converted) != null) return PaletteFetch.Found(converted)
+                }
+            }
+            PaletteFetch.NoPalette
+        } catch (e: java.io.IOException) {
+            classifyFetchError(e.message)
+        } catch (e: Exception) {
+            PaletteFetch.Failed(e.message ?: "error")
+        }
+    }
+
+    /**
      * The theme's palette, downloading it first when it isn't installed yet.
      * Blocking: call from a background thread. Throws with a readable message.
      */
