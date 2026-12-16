@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.graphics.Rect
+import android.graphics.RectF
 import android.content.Context
 import android.view.MotionEvent
 import android.view.View
@@ -26,6 +27,9 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
     private var lastWidth = 0
     private var lastHeight = 0
 
+    /** One window taking part in a running animation: it is laid out once at [layout] and glides from [from] to [to]. */
+    private class Tile(val view: View, val layout: Rect, val from: RectF, val to: RectF)
+    private var activeTiles: List<Tile> = emptyList()
 
     init { clipChildren = false }
 
@@ -82,20 +86,13 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
         visible = newVisible
         val targets = calculateRects(width, height).toMutableMap()
         val hiddenAfter = previouslyVisible - newVisible
+        val appearing = newVisible - previouslyVisible
         val children = childrenForIds()
         children.forEach { (id, child) ->
             child.visibility = if (id in previouslyVisible || id in newVisible) View.VISIBLE else View.GONE
         }
         if (animate && width > 0 && height > 0) {
-            hiddenAfter.forEach { id ->
-                val child = children[id]
-                if (child != null) {
-                    val cx = (child.left + child.right) / 2
-                    val cy = (child.top + child.bottom) / 2
-                    targets[id] = Rect(cx, cy, cx, cy)
-                }
-            }
-            animateTo(targets, hiddenAfter)
+            animateTo(targets, hiddenAfter, appearing)
         } else {
             animator.cancel()
             hiddenAfter.forEach { children[it]?.visibility = View.GONE }
@@ -171,44 +168,107 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
         invalidate()
     }
 
-    private fun animateTo(targets: Map<String, Rect>, hiddenAfter: Set<String>) {
-        animator.cancel()
+    /** Where a window is drawn right now: its laid-out rectangle with a running animation's transform applied. */
+    private fun visualRect(c: View): RectF {
+        val l = c.left + c.translationX
+        val t = c.top + c.translationY
+        return RectF(l, t, l + c.width * c.scaleX, t + c.height * c.scaleY)
+    }
+
+    /**
+     * Glides the windows to [targets] without re-laying them out on every frame. Each window is measured and laid
+     * out ONCE at its final size, then moved and stretched from where it is now with translation and scale only
+     * (drawn from a hardware layer), so the text-heavy windows (fastfetch, monitor, player) are not re-measured
+     * ~13 times per switch. That per-frame relayout was the lag. [hiddenAfter] windows shrink to a point and are
+     * hidden at the end; [appearing] windows grow out of the middle of their new place.
+     */
+    private fun animateTo(targets: Map<String, Rect>, hiddenAfter: Set<String>, appearing: Set<String> = emptySet()) {
         val children = childrenForIds()
-        val starts = targets.mapValues { (id, _) ->
-            val child = children[id]
-            if (child != null && child.width > 0 && child.height > 0) {
-                Rect(child.left, child.top, child.right, child.bottom)
-            } else {
-                val target = targets.getValue(id)
-                val cx = (target.left + target.right) / 2
-                val cy = (target.top + target.bottom) / 2
-                Rect(cx, cy, cx, cy)
-            }
+        // Read where everything is drawn now (a running animation included) before the old animation is reset.
+        val plan = ArrayList<Tile>()
+        targets.forEach { (id, end) ->
+            val child = children[id] ?: return@forEach
+            val to = RectF(end)
+            val from = if (id in appearing || child.width <= 0 || child.height <= 0) {
+                RectF(to.centerX(), to.centerY(), to.centerX(), to.centerY())
+            } else visualRect(child)
+            plan.add(Tile(child, Rect(end), from, to))
         }
+        hiddenAfter.forEach { id ->
+            val child = children[id] ?: return@forEach
+            if (child.width <= 0 || child.height <= 0) return@forEach
+            val from = visualRect(child)
+            val to = RectF(from.centerX(), from.centerY(), from.centerX(), from.centerY())
+            plan.add(Tile(child, Rect(child.left, child.top, child.right, child.bottom), from, to))
+        }
+        animator.cancel()
         animator.removeAllUpdateListeners()
         animator.removeAllListeners()
+        // Windows that stay get their one and only layout at the final size; hidden ones keep the size they have.
+        plan.forEach { t ->
+            val moved = t.layout.left != t.view.left || t.layout.top != t.view.top ||
+                t.layout.width() != t.view.width || t.layout.height() != t.view.height || t.view.isLayoutRequested
+            if (t.view.visibility == View.VISIBLE && moved) {
+                t.view.measure(
+                    MeasureSpec.makeMeasureSpec(t.layout.width(), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(t.layout.height(), MeasureSpec.EXACTLY)
+                )
+                t.view.layout(t.layout.left, t.layout.top, t.layout.right, t.layout.bottom)
+            }
+            t.view.pivotX = 0f
+            t.view.pivotY = 0f
+            t.view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        }
+        activeTiles = plan
+        fun render(f: Float) {
+            plan.forEach { t ->
+                val l = t.from.left + (t.to.left - t.from.left) * f
+                val top = t.from.top + (t.to.top - t.from.top) * f
+                val r = t.from.right + (t.to.right - t.from.right) * f
+                val b = t.from.bottom + (t.to.bottom - t.from.bottom) * f
+                val lw = t.layout.width()
+                val lh = t.layout.height()
+                t.view.translationX = l - t.layout.left
+                t.view.translationY = top - t.layout.top
+                t.view.scaleX = if (lw > 0) ((r - l) / lw).coerceAtLeast(0f) else 0f
+                t.view.scaleY = if (lh > 0) ((b - top) / lh).coerceAtLeast(0f) else 0f
+            }
+        }
+        render(0f)
         animator.addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {
+                plan.forEach { t ->
+                    t.view.translationX = 0f
+                    t.view.translationY = 0f
+                    t.view.scaleX = 1f
+                    t.view.scaleY = 1f
+                    t.view.setLayerType(View.LAYER_TYPE_NONE, null)
+                }
+                if (activeTiles === plan) activeTiles = emptyList()
                 hiddenAfter.filter { it !in visible }.forEach { childrenForIds()[it]?.visibility = View.GONE }
             }
         })
         animator.setFloatValues(0f, 1f)
-        animator.duration = 220
+        animator.duration = 240
         animator.interpolator = DecelerateInterpolator()
-        animator.addUpdateListener { a ->
-            val f = a.animatedValue as Float
-            val current = targets.mapValues { (id, end) ->
-                val start = starts[id] ?: end
-                Rect(
-                    (start.left + (end.left - start.left) * f).toInt(),
-                    (start.top + (end.top - start.top) * f).toInt(),
-                    (start.right + (end.right - start.right) * f).toInt(),
-                    (start.bottom + (end.bottom - start.bottom) * f).toInt()
-                )
-            }
-            applyRects(current)
-        }
+        animator.addUpdateListener { a -> render(a.animatedValue as Float) }
         animator.start()
+    }
+
+    /**
+     * While windows glide, a window that asked for layout (its text changed, for example) is measured again at its
+     * current size. Nothing else is touched, so the animation keeps running.
+     */
+    private fun relayoutRequestedTiles() {
+        childrenForIds().values.forEach { child ->
+            if (child.visibility == View.VISIBLE && child.isLayoutRequested && child.width > 0 && child.height > 0) {
+                child.measure(
+                    MeasureSpec.makeMeasureSpec(child.width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(child.height, MeasureSpec.EXACTLY)
+                )
+                child.layout(child.left, child.top, child.right, child.bottom)
+            }
+        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -238,7 +298,9 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
                 animator.cancel()
                 applyRects(calculateRects(w, h))
             }
-        } else if (!animator.isRunning) {
+        } else if (animator.isRunning) {
+            relayoutRequestedTiles()
+        } else {
             // A descendant (pins list, player, monitor...) asked for layout. Always
             // re-place every tile, otherwise those windows stay unlaid-out/blank.
             applyRects(calculateRects(w, h))

@@ -47,20 +47,56 @@ internal fun MainActivity.buildFetch(ws: Int): View {
             SpannableStringBuilder().add("~ ", p.cBlue).add("❯ ", p.cGreen).add("fastfetch", termFg())
         )
     )
-    val r = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        setPadding(0, dp(10), 0, dp(6))
-    }
-    logoView()?.let { r.addView(it) }
     val info = txt(11.5f, termFg()).apply {
         setLineSpacing(0f, 0.92f)
         includeFontPadding = false
     }
+    // In a narrow window (columns layout) the info text shrinks to fit; the logo keeps its size.
+    val r = object : LinearLayout(this) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            fitInfoToRow(this, info, MeasureSpec.getSize(widthMeasureSpec))
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }.apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(0, dp(10), 0, dp(6))
+    }
+    logoView()?.let { r.addView(it) }
     setFetchText(info)
     fetchInfos[ws] = info
     r.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
     v.addView(r, LinearLayout.LayoutParams(-1, -2))
     return v
+}
+
+private val infoBasePx = java.util.WeakHashMap<TextView, Float>()
+
+/** Shrinks the fetch info text (never below 60% of its size) until its longest line fits beside the logo. */
+private fun fitInfoToRow(row: LinearLayout, info: TextView, rowWidth: Int) {
+    if (rowWidth <= 0) return
+    val base = infoBasePx.getOrPut(info) { info.textSize }
+    var used = row.paddingLeft + row.paddingRight
+    for (i in 0 until row.childCount) {
+        val c = row.getChildAt(i)
+        if (c === info || c.visibility == View.GONE) continue
+        val lp = c.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+        val w = if (lp != null && lp.width > 0) lp.width else {
+            c.measure(
+                View.MeasureSpec.makeMeasureSpec(rowWidth, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            c.measuredWidth
+        }
+        used += w + (lp?.leftMargin ?: 0) + (lp?.rightMargin ?: 0)
+    }
+    val avail = rowWidth - used
+    if (avail <= 0) return
+    val cur = info.textSize
+    val longestAtCur = info.text.toString().split('\n').maxOfOrNull { info.paint.measureText(it) } ?: return
+    if (longestAtCur <= 0f) return
+    val needAtBase = longestAtCur * base / cur
+    val target = if (needAtBase <= avail) base else (base * avail / needAtBase).coerceAtLeast(base * 0.6f)
+    if (kotlin.math.abs(target - cur) > 0.5f) info.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, target)
 }
 
 internal fun MainActivity.logoDrawable(): Drawable? {
@@ -153,15 +189,15 @@ internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
     }
     val art = archArt
     val artCols = art.lines().maxOf { it.length }
-    // The font size follows the width of the fetch window: the art gets ~30% of the row, clamped to 5-8sp, so a wide
-    // window gets a bigger logo and a narrow one keeps the info column readable.
+    // The logo keeps one size (10sp) in every layout; it only gives way when it would take over 60% of a very narrow
+    // row (a phone). The info text beside it shrinks first (see fitInfoToRow).
     return object : TextView(this) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val avail = MeasureSpec.getSize(widthMeasureSpec)
             if (avail > 0) {
                 val dm = resources.displayMetrics
                 val adv = paint.measureText("M") / paint.textSize
-                val target = avail * 0.36f - dp(16)
+                val target = avail * 0.6f - dp(16)
                 val lo = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 5f, dm)
                 val hi = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 10f, dm)
                 val px = (target / (artCols * adv)).coerceIn(lo, hi)
