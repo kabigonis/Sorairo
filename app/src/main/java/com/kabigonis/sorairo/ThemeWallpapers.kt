@@ -567,7 +567,7 @@ internal fun MainActivity.beginThemeWallpaperDownloads(
 
 /** Returns the most recently selected local wallpaper for themes without their own wallpaper. */
 internal fun MainActivity.lastPickedLocalWallpaper(): WallpaperEntry? {
-    val entries = readWallpaperIndex().filter { it.source == "device" }
+    val entries = readWallpaperIndex().filter { it.source == "device" && it.mediaType == "image" }
     val rememberedId = prefs.getString("wall_last_local_id", null)
     return entries.firstOrNull { it.id == rememberedId }
         ?: entries.maxByOrNull { it.lastUsed }
@@ -589,7 +589,7 @@ internal fun MainActivity.applyThemeWallpaper(entry: WallpaperEntry) {
     } else {
         android.app.WallpaperManager.FLAG_SYSTEM
     }
-    applySystemWallpaper(entry, flags, "Theme wallpaper updated")
+    applySystemWallpaper(entry, flags, "Theme wallpaper updated", stillFrameIfInactive = true)
 }
 
 internal fun MainActivity.onThemeApplied(index: Int, communityInstalled: Boolean = false) {

@@ -481,7 +481,10 @@ private val systemWallpaperExecutor = java.util.concurrent.Executors.newSingleTh
 private val systemWallpaperLatest = java.util.concurrent.ConcurrentHashMap<Int, Int>()
 private val systemWallpaperCounter = java.util.concurrent.atomic.AtomicInteger()
 
-internal fun MainActivity.applySystemWallpaper(entry: WallpaperEntry, which: Int, successMessage: String) {
+internal fun MainActivity.applySystemWallpaper(
+    entry: WallpaperEntry, which: Int, successMessage: String, stillFrameIfInactive: Boolean = false
+) {
+    if (applyAnimatedSystemWallpaper(entry, which, stillFrameIfInactive)) return
     if (entry.mediaType == "gif" || entry.mediaType == "video") {
         prefs.edit().putString("live_wallpaper_file", entry.file).apply()
         try {
