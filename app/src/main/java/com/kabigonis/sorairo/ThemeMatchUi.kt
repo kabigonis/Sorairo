@@ -122,6 +122,7 @@ internal fun MainActivity.buildThemeMatchSection(): View {
         val thumb = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = box(p.cBg, if (item.id == entry.id) p.cAccent else p.cDim)
+            setOnLongClickListener { confirmRemoveWallpaper(item); true }
             setPadding(dp(2), dp(2), dp(2), dp(2))
             setOnClickListener {
                 if (item.id != matchWallpaperId) {

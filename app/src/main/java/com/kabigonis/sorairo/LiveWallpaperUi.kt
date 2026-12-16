@@ -86,6 +86,7 @@ private fun MainActivity.liveAdapter(entries: List<WallpaperEntry>) =
             val current = prefs.getString("wall_current_id", null) == entry.id
             card.background = if (current) box(pal.cBg, pal.cAccent) else null
             card.setOnClickListener { showLivePreview(entry) }
+            card.setOnLongClickListener { confirmRemoveWallpaper(entry); true }
         }
     }
 
