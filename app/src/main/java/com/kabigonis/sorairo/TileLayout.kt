@@ -5,6 +5,7 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.graphics.Rect
 import android.content.Context
+import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -75,6 +76,7 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
             listOf("terminal", "pinned", "bottom")).distinct()
         val changed = mode != nextMode || ratio != nextRatio || order != nextOrder || visible != newVisible
         if (!changed) return
+        Log.d("SorairoTile", "configure id=${System.identityHashCode(this)} attached=$isAttachedToWindow shown=$isShown animate=$animate size=${width}x$height visible=$newVisible prev=$visible running=${animator.isRunning}")
         val previouslyVisible = visible
         mode = nextMode
         ratio = nextRatio
@@ -172,6 +174,7 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
     }
 
     private fun animateTo(targets: Map<String, Rect>, hiddenAfter: Set<String>) {
+        Log.d("SorairoTile", "animateTo targets=${targets.keys} hiddenAfter=$hiddenAfter wasRunning=${animator.isRunning}")
         animator.cancel()
         val children = childrenForIds()
         val starts = targets.mapValues { (id, _) ->
@@ -188,7 +191,12 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
         animator.removeAllUpdateListeners()
         animator.removeAllListeners()
         animator.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationCancel(animation: Animator) {
+                Log.d("SorairoTile", "animation CANCELLED")
+            }
+
             override fun onAnimationEnd(animation: Animator) {
+                Log.d("SorairoTile", "animation end")
                 hiddenAfter.filter { it !in visible }.forEach { childrenForIds()[it]?.visibility = View.GONE }
             }
         })
@@ -225,6 +233,7 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
         val h = bottom - top
         if (w != lastWidth || h != lastHeight) {
             val animating = animator.isRunning
+            Log.d("SorairoTile", "size change ${lastWidth}x$lastHeight -> ${w}x$h animating=$animating")
             lastWidth = w
             lastHeight = h
             if (animating && w > 0 && h > 0) {
