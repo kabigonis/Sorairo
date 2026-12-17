@@ -266,6 +266,13 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
                 "  <app name>     launch (fuzzy match)"
             ).forEach { say(it) }
             "clear" -> sb.clear()
+            "tilelog" -> {
+                if (arg == "clear") { TileLog.clear(); say("tile log cleared", p.cGreen) }
+                else {
+                    say("bar dock: ${dockName(barDock())}", p.cGreen)
+                    TileLog.all().takeLast(40).forEach { say(it, p.cDim) }
+                }
+            }
             "barreset" -> {
                 if (barLocked()) say("bar is locked: unlock it from the tray first", p.cDim)
                 else { resetBarLayout(); setBarDock(DOCK_TOP); say("bar layout reset", p.cGreen) }
