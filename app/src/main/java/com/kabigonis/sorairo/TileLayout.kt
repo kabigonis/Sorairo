@@ -5,6 +5,7 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.graphics.Rect
 import android.content.Context
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -25,6 +26,8 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
     private var visible = setOf("terminal", "pinned", "bottom")
     private var lastWidth = 0
     private var lastHeight = 0
+    // End rectangles of the glide that is running now. A resize during the glide only moves these.
+    private var liveTargets: Map<String, Rect> = emptyMap()
 
 
     init { clipChildren = false }
@@ -75,6 +78,7 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
             listOf("terminal", "pinned", "bottom")).distinct()
         val changed = mode != nextMode || ratio != nextRatio || order != nextOrder || visible != newVisible
         if (!changed) return
+        TileLog.add("configure id=${System.identityHashCode(this)} animate=$animate size=${width}x$height visible=$newVisible prev=$visible running=${animator.isRunning}")
         val previouslyVisible = visible
         mode = nextMode
         ratio = nextRatio
@@ -172,6 +176,7 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
     }
 
     private fun animateTo(targets: Map<String, Rect>, hiddenAfter: Set<String>) {
+        TileLog.add("animateTo targets=${targets.keys} hiddenAfter=$hiddenAfter wasRunning=${animator.isRunning}")
         animator.cancel()
         val children = childrenForIds()
         val starts = targets.mapValues { (id, _) ->
@@ -185,10 +190,16 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
                 Rect(cx, cy, cx, cy)
             }
         }
+        liveTargets = targets
         animator.removeAllUpdateListeners()
         animator.removeAllListeners()
         animator.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationCancel(animation: Animator) {
+                TileLog.add("animation CANCELLED")
+            }
+
             override fun onAnimationEnd(animation: Animator) {
+                TileLog.add("animation end")
                 hiddenAfter.filter { it !in visible }.forEach { childrenForIds()[it]?.visibility = View.GONE }
             }
         })
@@ -197,7 +208,7 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
         animator.interpolator = DecelerateInterpolator()
         animator.addUpdateListener { a ->
             val f = a.animatedValue as Float
-            val current = targets.mapValues { (id, end) ->
+            val current = liveTargets.mapValues { (id, end) ->
                 val start = starts[id] ?: end
                 Rect(
                     (start.left + (end.left - start.left) * f).toInt(),
@@ -225,15 +236,20 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
         val h = bottom - top
         if (w != lastWidth || h != lastHeight) {
             val animating = animator.isRunning
+            // Only resizes during a glide matter here; the keyboard resizing the area would flood the log.
+            if (animating) TileLog.add("resize DURING glide ${lastWidth}x$lastHeight -> ${w}x$h")
             lastWidth = w
             lastHeight = h
             if (animating && w > 0 && h > 0) {
                 // The window area changed size while an animation was running, for example the
                 // "move: tap another window" bar disappearing right after a swap. Snapping here
                 // is what made swaps teleport, so keep animating towards the new size instead.
-                val hidden = childrenForIds()
-                    .filter { (id, v) -> id !in visible && v.visibility == View.VISIBLE }.keys
-                animateTo(calculateRects(w, h), hidden)
+                // Re-aim the glide that is already running at the new tile rectangles. Restarting it on every
+                // resize (the area can change by 1px per frame for a while) kept the windows from ever
+                // finishing their move, so they looked like they popped. Windows that are hiding keep
+                // their own shrink-to-a-point target.
+                val fresh = calculateRects(w, h)
+                liveTargets = fresh + liveTargets.filterKeys { it !in fresh }
             } else {
                 animator.cancel()
                 applyRects(calculateRects(w, h))
@@ -246,3 +262,16 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
     }
 }
 
+/** Short in-memory notes about tile animations; the `tilelog` terminal command prints them. */
+internal object TileLog {
+    private val lines = ArrayDeque<String>()
+
+    fun add(text: String) {
+        lines.addLast("${SystemClock.uptimeMillis() % 100000} $text")
+        while (lines.size > 60) lines.removeFirst()
+    }
+
+    fun all(): List<String> = lines.toList()
+
+    fun clear() = lines.clear()
+}
