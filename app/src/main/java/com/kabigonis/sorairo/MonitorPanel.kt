@@ -303,6 +303,8 @@ private class FetchParts(val before: CharSequence, val after: CharSequence, val 
 private val fetchParts = java.util.WeakHashMap<TextView, FetchParts>()
 private val uptimeHandler = android.os.Handler(android.os.Looper.getMainLooper())
 private var uptimeTicking = false
+/** How often a visible fetch panel rebuilds itself (RAM, temp, disk, uptime...). */
+private const val FETCH_LIVE_MS = 5000L
 /** Where fetchInto() put the uptime value in the text it just built, and its colour. */
 private var lastUptimeStart = -1
 private var lastUptimeEnd = -1
@@ -332,7 +334,7 @@ internal fun MainActivity.setFetchText(info: TextView) {
 private fun startUptimeTicker() {
     if (uptimeTicking) return
     uptimeTicking = true
-    uptimeHandler.postDelayed(uptimeTick, 60000L - SystemClock.elapsedRealtime() % 60000L)
+    uptimeHandler.postDelayed(uptimeTick, FETCH_LIVE_MS)
 }
 
 private val uptimeTick: Runnable = object : Runnable {
@@ -343,18 +345,15 @@ private val uptimeTick: Runnable = object : Runnable {
             uptimeTicking = false
             return
         }
-        val up = uptimeText()
-        for ((tv, parts) in fetchParts.entries.toList()) {
-            if (tv == null || !tv.isShown) continue
-            val sb = SpannableStringBuilder(parts.before)
-            val start = sb.length
-            sb.append(up)
-            sb.setSpan(ForegroundColorSpan(parts.color), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            sb.append(parts.after)
-            tv.text = sb
+        // Rebuild every fetch panel that is actually on screen. windowVisibility also skips panels while the
+        // launcher is stopped behind another app, so nothing is read in the background.
+        for (tv in fetchParts.keys.toList()) {
+            if (tv == null || !tv.isShown || tv.windowVisibility != android.view.View.VISIBLE) continue
+            var c: Context? = tv.context
+            while (c is android.content.ContextWrapper && c !is MainActivity) c = c.baseContext
+            (c as? MainActivity)?.setFetchText(tv)
         }
-        // Lined up with the uptime's minute boundary, so the minute changes right when it rolls over.
-        uptimeHandler.postDelayed(this, 60000L - SystemClock.elapsedRealtime() % 60000L)
+        uptimeHandler.postDelayed(this, FETCH_LIVE_MS)
     }
 }
 
