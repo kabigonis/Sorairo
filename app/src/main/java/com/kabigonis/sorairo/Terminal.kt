@@ -213,7 +213,7 @@ private const val TERMUX_RUN = "com.termux.permission.RUN_COMMAND"
 private fun MainActivity.runMusicScript(name: String): String {
     if (checkSelfPermission(TERMUX_RUN) != PackageManager.PERMISSION_GRANTED) {
         requestPermissions(arrayOf(TERMUX_RUN), 4711)
-        return "music: allow the Termux permission, then run it again"
+        return "nd: allow the Termux permission, then run it again"
     }
     return try {
         val intent = Intent("com.termux.RUN_COMMAND")
@@ -222,9 +222,73 @@ private fun MainActivity.runMusicScript(name: String): String {
                 "/data/data/com.termux/files/home/.shortcuts/$name")
             .putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
         startService(intent)
-        "music: sent $name to Termux"
+        "nd: sent $name to Termux"
     } catch (e: Exception) {
-        "music: couldn't reach Termux (${e.message})"
+        "nd: couldn't reach Termux (${e.message})"
+    }
+}
+
+private const val STATUS_ACTION = "com.kabigonis.sorairo.MUSIC_STATUS"
+
+private fun MainActivity.statusSoon(ws: Int) {
+    if (checkSelfPermission(TERMUX_RUN) == PackageManager.PERMISSION_GRANTED) {
+        outViews[ws]?.postDelayed({ musicStatus(ws) }, 4000)
+    }
+}
+
+private fun MainActivity.musicStatus(ws: Int) {
+    val p = pal
+    fun note(text: String, c: Int) {
+        history[ws].add(text + "\n", c)
+        refreshOut(ws)
+    }
+    if (checkSelfPermission(TERMUX_RUN) != PackageManager.PERMISSION_GRANTED) {
+        requestPermissions(arrayOf(TERMUX_RUN), 4711)
+        history[ws].add("nd: allow the Termux permission, then run it again\n", p.cDim)
+        return
+    }
+    val receiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            try { unregisterReceiver(this) } catch (_: Exception) {}
+            val r = i.getBundleExtra("result")
+            val out = r?.getString("stdout").orEmpty().trim()
+            if (out.isEmpty()) {
+                note("nd: no status back (is ~/.shortcuts set up and musicstatus installed?)", p.cDim)
+            } else {
+                out.lines().forEachIndexed { n, l ->
+                    val color = when {
+                        n == 0 && l.contains("live") -> p.cGreen
+                        n == 0 -> p.cDim
+                        else -> termFg()
+                    }
+                    note(l, color)
+                }
+            }
+        }
+    }
+    val filter = android.content.IntentFilter(STATUS_ACTION)
+    if (android.os.Build.VERSION.SDK_INT >= 33) {
+        registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+    } else {
+        @Suppress("UnspecifiedRegisterReceiverFlag")
+        registerReceiver(receiver, filter)
+    }
+    val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+        (if (android.os.Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
+    val pending = android.app.PendingIntent.getBroadcast(
+        this, 0, Intent(STATUS_ACTION).setPackage(packageName), flags)
+    try {
+        val intent = Intent("com.termux.RUN_COMMAND")
+            .setClassName("com.termux", "com.termux.app.RunCommandService")
+            .putExtra("com.termux.RUN_COMMAND_PATH",
+                "/data/data/com.termux/files/usr/bin/musicstatus")
+            .putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+            .putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pending)
+        startService(intent)
+        history[ws].add("nd: asking Termux...\n", p.cDim)
+    } catch (e: Exception) {
+        try { unregisterReceiver(receiver) } catch (_: Exception) {}
+        history[ws].add("nd: couldn't reach Termux (${e.message})\n", p.cDim)
     }
 }
 
@@ -282,12 +346,19 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
                 "  dnd [on|off]   silence/allow notifications",
                 "  rec [stop]     screen recording to Movies/Sorairo",
                 "  remind <min>   set a countdown (remind off clears it)",
-                "  music [off]    start/stop the music server (also: musicoff)",
+                "  nd             start the music server (and Tailscale)",
+                "  ndo            stop the music server (also: nd off)",
+                "  nd status      server state, uptime, last stop (also: ndstatus)",
                 "  <app name>     launch (fuzzy match)"
             ).forEach { say(it) }
             "clear" -> sb.clear()
-            "music" -> say(runMusicScript(if (arg.equals("off", true)) "MusicOff" else "Music"), p.cGreen)
-            "musicoff" -> say(runMusicScript("MusicOff"), p.cGreen)
+            "nd" -> when (arg.lowercase()) {
+                "status" -> musicStatus(ws)
+                "off" -> { say(runMusicScript("MusicOff"), p.cGreen); statusSoon(ws) }
+                else -> { say(runMusicScript("Music"), p.cGreen); statusSoon(ws) }
+            }
+            "ndo" -> { say(runMusicScript("MusicOff"), p.cGreen); statusSoon(ws) }
+            "ndstatus" -> musicStatus(ws)
             "barreset" -> {
                 if (barLocked()) say("bar is locked: unlock it from the tray first", p.cDim)
                 else { resetBarLayout(); setBarDock(DOCK_TOP); say("bar layout reset", p.cGreen) }
