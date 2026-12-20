@@ -91,6 +91,8 @@ internal fun MainActivity.applyBarDock(refresh: Boolean) {
     val oldBar = if (refresh) settledScreenRect(d.bar) else null
     val oldBody = if (refresh) settledScreenRect(d.body) else null
     d.bar.setVertical(vertical, refresh)
+    // Windows need to know the bar's edge: they slide in from / out toward it, and re-flow into the new area.
+    for (tiles in tileLayouts) tiles?.setDockEdge(dock, animateResize = refresh)
     // Workspaces slide the same way the bar runs: up/down beside a side bar, left/right otherwise.
     val ws = curWs
     pager.orientation = if (vertical) ViewPager2.ORIENTATION_VERTICAL else ViewPager2.ORIENTATION_HORIZONTAL
@@ -116,11 +118,22 @@ internal fun MainActivity.applyBarDock(refresh: Boolean) {
         d.content.addView(d.body, bodyLp)
         d.content.addView(d.bar, barLp)
     }
+    placeMoveHint(dock)
     if (refresh) {
         updateNowPlaying()
         d.content.requestLayout()
         if (oldBar != null && oldBody != null) animateDockChange(d, oldBar, oldBody)
     }
+}
+
+/** The "move: tap another window" strip sits next to the bar: at the top of the windows, or just above a bottom bar. */
+private fun MainActivity.placeMoveHint(dock: Int) {
+    val parent = moveHint.parent as? LinearLayout ?: return
+    val atEnd = dock == DOCK_BOTTOM
+    val want = if (atEnd) parent.childCount - 1 else 0
+    if (parent.indexOfChild(moveHint) == want) return
+    parent.removeView(moveHint)
+    parent.addView(moveHint, if (atEnd) parent.childCount else 0)
 }
 
 /** Side docks: lifts only the windows (not the bar) by [px] so they sit above the on-screen keyboard. */
@@ -148,7 +161,8 @@ private fun settledScreenRect(v: View): Rect? {
 
 /**
  * FLIP animation for moving the bar to another edge: once the new layout is measured, the windows start out
- * stretched over their old rectangle and the bar starts at its old spot, then both glide to the new layout.
+ * at their old position and the bar starts at its old spot, then both glide to the new layout (the window tiles
+ * also re-flow from their old sizes to the new ones).
  */
 private fun MainActivity.animateDockChange(d: DockViews, oldBar: Rect, oldBody: Rect) {
     val vto = d.content.viewTreeObserver
@@ -164,14 +178,11 @@ private fun MainActivity.animateDockChange(d: DockViews, oldBar: Rect, oldBody: 
             val nrx = loc[0]
             val nry = loc[1]
             val ease = DecelerateInterpolator(1.8f)
-            // windows: from the old rectangle to the new one
-            d.body.pivotX = 0f
-            d.body.pivotY = 0f
-            d.body.scaleX = oldBody.width().toFloat() / d.body.width
-            d.body.scaleY = oldBody.height().toFloat() / d.body.height
+            // windows: the area slides from its old spot to the new one. It is not stretched: the window tiles
+            // re-flow into the new size themselves (see TileLayout.setDockEdge), so their text never distorts.
             d.body.translationX = (oldBody.left - nbx).toFloat()
             d.body.translationY = (oldBody.top - nby).toFloat()
-            d.body.animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
+            d.body.animate().translationX(0f).translationY(0f)
                 .setDuration(340L).setInterpolator(ease).start()
             // bar: slides in from where it was while its new layout fades in
             d.bar.translationX = (oldBar.left - nrx).toFloat()

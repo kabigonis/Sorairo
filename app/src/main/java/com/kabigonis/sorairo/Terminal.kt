@@ -25,6 +25,7 @@ internal fun MainActivity.buildPage(ws: Int): View {
         setPadding(dp(12), dp(8), dp(12), 0)
         setOnLongClickListener { showSettings(); true }
     }
+    row.setDockEdge(barDock())
     row.moveModeActive = { moveSource[ws] >= 0 }
     row.onMoveTap = { id -> moveTap(ws, id) }
 
@@ -232,7 +233,7 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
                 "  ratio <30-70>  set primary split percentage",
                 "  swap <a> <b>  swap terminal/pinned/bottom",
                 "  swap          swap focused window with next",
-                "  focus next|prev  move focus highlight",
+                "  focus next|prev|left|right|up|down  move focus highlight",
                 "  logo [name]    arch/omarchy/image/none",
                 "  ws <1-5>       switch workspace",
                 "  theme [name]   change theme",
@@ -300,7 +301,16 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
             "focus" -> when (arg.lowercase()) {
                 "next" -> stepFocus(ws, 1)
                 "prev", "previous" -> stepFocus(ws, -1)
-                else -> say("usage: focus next|prev", p.cDim)
+                "left", "right", "up", "down" -> {
+                    val dir = arg.lowercase()
+                    val moved = focusDirection(
+                        ws,
+                        if (dir == "left") -1 else if (dir == "right") 1 else 0,
+                        if (dir == "up") -1 else if (dir == "down") 1 else 0
+                    )
+                    if (!moved) say("no window to the $dir", p.cDim)
+                }
+                else -> say("usage: focus next|prev|left|right|up|down", p.cDim)
             }
             "ratio" -> {
                 val value = arg.toIntOrNull()
