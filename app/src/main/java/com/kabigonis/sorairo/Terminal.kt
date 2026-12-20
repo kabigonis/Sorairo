@@ -4,6 +4,7 @@ import android.provider.Settings
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.view.Gravity
