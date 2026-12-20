@@ -305,6 +305,10 @@ private val uptimeHandler = android.os.Handler(android.os.Looper.getMainLooper()
 private var uptimeTicking = false
 /** How often a visible fetch panel rebuilds itself (RAM, temp, disk, uptime...). */
 private const val FETCH_LIVE_MS = 1000L
+/** The SD card is slow to query and 95% full, so the fetch panel only re-reads it this often. */
+private const val SD_REFRESH_MS = 10000L
+private var sdCacheText = ""
+private var sdCacheAt = 0L
 /** Where fetchInto() put the uptime value in the text it just built, and its colour. */
 private var lastUptimeStart = -1
 private var lastUptimeEnd = -1
@@ -445,7 +449,6 @@ internal fun MainActivity.fetchInto(sb: SpannableStringBuilder) {
     val gb = 1024.0 * 1024 * 1024
     val dm = resources.displayMetrics
     val bt = battTemp()
-    val sd = sdPath()
 
     sb.add("▣ Hardware ───────────\n", p.cDim)
     kv("PC", "${Build.MANUFACTURER} ${Build.MODEL}")
@@ -456,7 +459,13 @@ internal fun MainActivity.fetchInto(sb: SpannableStringBuilder) {
     kv("Temp", if (bt != null) "battery %.1f°C".format(bt) else "n/a")
     sb.add("\n▤ Storage ────────────\n", p.cDim)
     kv("Disk", disk(Environment.getDataDirectory().path))
-    kv("SD", if (sd != null) disk(sd) else "not inserted")
+    val now = SystemClock.elapsedRealtime()
+    if (sdCacheAt == 0L || now - sdCacheAt >= SD_REFRESH_MS) {
+        val sd = sdPath()
+        sdCacheText = if (sd != null) disk(sd) else "not inserted"
+        sdCacheAt = now
+    }
+    kv("SD", sdCacheText)
     sb.add("\n⚙ Software ───────────\n", p.cDim)
     kv("OS", "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
     kv("Kernel", (System.getProperty("os.version") ?: "?").replace(Regex("-g[0-9a-f]{7,}.*$"), ""))
