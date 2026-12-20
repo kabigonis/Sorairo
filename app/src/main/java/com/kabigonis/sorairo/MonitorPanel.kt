@@ -304,7 +304,7 @@ private val fetchParts = java.util.WeakHashMap<TextView, FetchParts>()
 private val uptimeHandler = android.os.Handler(android.os.Looper.getMainLooper())
 private var uptimeTicking = false
 /** How often a visible fetch panel rebuilds itself (RAM, temp, disk, uptime...). */
-private const val FETCH_LIVE_MS = 2000L
+private const val FETCH_LIVE_MS = 1000L
 /** Where fetchInto() put the uptime value in the text it just built, and its colour. */
 private var lastUptimeStart = -1
 private var lastUptimeEnd = -1
