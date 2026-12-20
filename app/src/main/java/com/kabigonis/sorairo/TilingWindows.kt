@@ -253,7 +253,6 @@ internal fun MainActivity.setWindowFocus(
     terminal: View,
     pinned: View
 ) {
-    val previousFocus = focusedWindow[ws]
     focusedWindow[ws] = focused
 
     fun animateBorder(view: View, targetColor: Int) {
@@ -291,42 +290,6 @@ internal fun MainActivity.setWindowFocus(
     bottomWindowForFocus[ws]?.let { bottom ->
         animateBorder(bottom, if (focused == 2) p.cAccent else p.cDim)
     }
-    if (previousFocus != focused && ws == curWs) {
-        val target = when (focused) {
-            0 -> terminal
-            1 -> pinned
-            else -> bottomWindowForFocus[ws]
-        }
-        // The bottom window (monitor/player) doesn't bump when tapped; the border colour change is enough.
-        if (focused != 2) target?.let { pulseFocus(it) }
-    }
-}
-
-private val focusPulseAnimators = java.util.WeakHashMap<View, ValueAnimator>()
-
-/** A barely-there scale bump on the window that just gained focus. Uses its own animator, not View.animate(). */
-private fun pulseFocus(view: View) {
-    if (view.width <= 0 || view.height <= 0) return
-    focusPulseAnimators.remove(view)?.cancel()
-    view.pivotX = view.width / 2f
-    view.pivotY = view.height / 2f
-    val a = ValueAnimator.ofFloat(0f, 1f)
-    a.duration = 240L
-    a.addUpdateListener {
-        val f = it.animatedValue as Float
-        val scale = 1f + 0.012f * kotlin.math.sin(Math.PI * f.toDouble()).toFloat()
-        view.scaleX = scale
-        view.scaleY = scale
-    }
-    a.addListener(object : AnimatorListenerAdapter() {
-        override fun onAnimationEnd(animation: Animator) {
-            view.scaleX = 1f
-            view.scaleY = 1f
-            if (focusPulseAnimators[view] === animation) focusPulseAnimators.remove(view)
-        }
-    })
-    focusPulseAnimators[view] = a
-    a.start()
 }
 
 /**
