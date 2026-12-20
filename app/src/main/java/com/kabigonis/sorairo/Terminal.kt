@@ -4,7 +4,6 @@ import android.provider.Settings
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.SystemClock
 import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.view.Gravity
@@ -262,8 +261,6 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
                 "  wall           open wallpaper library",
                 "  wall clear     clear current wallpaper",
                 "  config         open settings",
-                "  island on|off  toggle the dynamic island",
-                "  island demo <kind>  preview hud/media/timer/alarm/power",
                 "  pin <app>      pin to this workspace",
                 "  unpin <app>    unpin it",
                 "  hide <app>     hide app from launcher",
@@ -366,64 +363,6 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
                 }
             }
             "config", "settings" -> showSettings()
-            "island" -> {
-                when {
-                    arg.equals("on", true) -> {
-                        prefs.edit().putBoolean("dynamic_island", true).apply()
-                        refreshIsland()
-                        say("dynamic island on", p.cGreen)
-                    }
-                    arg.equals("off", true) -> {
-                        prefs.edit().putBoolean("dynamic_island", false).apply()
-                        islandEmptyExpanded = false
-                        refreshIsland()
-                        say("dynamic island off", p.cGreen)
-                    }
-                    arg.startsWith("demo ", true) -> {
-                        val kind = when (arg.substringAfter(' ').trim().lowercase()) {
-                            "hud" -> IslandKind.HUD
-                            "media" -> IslandKind.MEDIA
-                            "timer" -> IslandKind.TIMER
-                            "alarm" -> IslandKind.ALARM
-                            "power" -> IslandKind.POWER
-                            else -> null
-                        }
-                        if (kind == null) {
-                            say("usage: island demo hud|media|timer|alarm|power", p.cDim)
-                        } else {
-                            val title = when (kind) {
-                                IslandKind.HUD -> "HUD demo"
-                                IslandKind.MEDIA -> "Now playing demo"
-                                IslandKind.TIMER -> "Timer demo"
-                                IslandKind.ALARM -> "Alarm demo"
-                                IslandKind.POWER -> "Power demo"
-                                IslandKind.NOTIFICATION -> "Notification demo"
-                            }
-                            // Demo activities are sticky by design, so remove the previous
-                            // preview before submitting another one. Otherwise a higher-priority
-                            // old demo (for example ALARM) masks the new preview indefinitely.
-                            IslandKind.values().forEach { demoKind ->
-                                islandCore.remove("demo:" + demoKind.name.lowercase())
-                            }
-                            val result = islandCore.submit(IslandActivity(
-                                id = "demo:" + kind.name.lowercase(),
-                                kind = kind,
-                                title = title,
-                                subtitle = "Dynamic Island preview",
-                                progress = if (kind == IslandKind.TIMER) 0.65f else null,
-                                ttlMs = 0L
-                            ), SystemClock.elapsedRealtime())
-                            if (result.accepted) {
-                                prefs.edit().putBoolean("dynamic_island", true).apply()
-                                islandEmptyExpanded = false
-                                refreshIsland()
-                                say("submitted " + kind.name.lowercase() + " demo", p.cGreen)
-                            } else say(result.error ?: "could not submit demo", p.cAccent)
-                        }
-                    }
-                    else -> say("usage: island on|off|demo hud|media|timer|alarm|power", p.cDim)
-                }
-            }
             "logo" -> {
                 val i = logoNames.indexOfFirst { it.startsWith(arg.lowercase()) }
                 if (arg.isEmpty() || i < 0) {

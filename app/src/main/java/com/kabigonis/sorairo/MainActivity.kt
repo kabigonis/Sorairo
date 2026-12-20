@@ -362,10 +362,6 @@ class MainActivity : AppCompatActivity() {
     internal val wallhavenExecutor = Executors.newSingleThreadExecutor()
     internal val wallhavenColors = listOf("660000", "990000", "cc0000", "cc3333", "ea4c88", "993399", "663399", "333399", "0066cc", "0099cc", "66cccc", "77cc33", "669900", "336600", "666600", "999900", "cccc33", "ffff00", "ffcc33", "ff9900", "ff6600", "cc6633", "996633", "663300", "000000", "999999", "cccccc", "ffffff", "424153")
     internal lateinit var clock: TextView
-    internal val islandCore = IslandCore()
-    internal var islandView: IslandView? = null
-    internal var islandEmptyExpanded = false
-    internal val islandWake = Runnable { refreshIsland() }
     internal lateinit var status: TextView
     internal lateinit var pager: ViewPager2
     internal val wsLabels = ArrayList<TextView>()
@@ -774,7 +770,6 @@ class MainActivity : AppCompatActivity() {
         unregisterActiveSessionsListener()
         handler.removeCallbacks(tick)
         handler.removeCallbacks(monitorTick)
-        handler.removeCallbacks(islandWake)
         stopPlayerCallbacks()
     }
 
@@ -964,8 +959,6 @@ class MainActivity : AppCompatActivity() {
         home.addView(content, FrameLayout.LayoutParams(-1, -1))
         root.addView(home, FrameLayout.LayoutParams(-1, -1))
 
-        // Dynamic Island is disabled; the centered clock remains the normal top-bar element.
-
         // ---- drawer ----
         drawer = FrameLayout(this).apply {
             visibility = View.GONE
@@ -1153,7 +1146,6 @@ class MainActivity : AppCompatActivity() {
         }
         updateWsBar()
         updateStatus()
-        refreshIsland()
     }
 
     inner class PageAdapter : RecyclerView.Adapter<PageAdapter.VH>() {
