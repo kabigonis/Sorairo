@@ -6,6 +6,7 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.graphics.drawable.GradientDrawable
 import android.view.View
+import android.view.animation.AccelerateInterpolator
 
 // Window tiling and focus: layout mode/ratio, window visibility, move/swap/focus helpers.
 // Moved verbatim from MainActivity.kt as extension functions on MainActivity.
@@ -120,25 +121,49 @@ private val moveHintAnimators = java.util.WeakHashMap<MainActivity, ValueAnimato
 
 /**
  * Slides the "move: tap another window" bar in (its height and a fade) instead of popping; the
- * windows below it resize along with it. It hides at once on purpose: it hides at the same moment
- * a swap starts, and shrinking it frame by frame made the swap animation restart every frame and lag.
+ * windows next to it resize along with it. On the way out it only fades (the height is kept until it
+ * is gone): shrinking it frame by frame made the swap animation restart every frame and lag, so the
+ * windows resize once, when the fade ends.
  */
 internal fun MainActivity.setMoveHintVisible(show: Boolean) {
     moveHintAnimators.remove(this)?.cancel()
     val lp = moveHint.layoutParams as android.widget.LinearLayout.LayoutParams
     val full = dp(22)
     if (!show) {
-        moveHint.visibility = View.GONE
+        if (moveHint.visibility != View.VISIBLE) {
+            lp.height = full
+            moveHint.layoutParams = lp
+            moveHint.alpha = 1f
+            return
+        }
         lp.height = full
         moveHint.layoutParams = lp
-        moveHint.alpha = 1f
+        val fade = ValueAnimator.ofFloat(moveHint.alpha, 0f)
+        fade.duration = 120L
+        fade.interpolator = AccelerateInterpolator()
+        fade.addUpdateListener { moveHint.alpha = it.animatedValue as Float }
+        fade.addListener(object : AnimatorListenerAdapter() {
+            private var cancelled = false
+            override fun onAnimationCancel(animation: Animator) { cancelled = true }
+            override fun onAnimationEnd(animation: Animator) {
+                if (cancelled) return
+                if (moveHintAnimators[this@setMoveHintVisible] === fade) {
+                    moveHintAnimators.remove(this@setMoveHintVisible)
+                }
+                moveHint.visibility = View.GONE
+                moveHint.alpha = 1f
+            }
+        })
+        moveHintAnimators[this] = fade
+        fade.start()
         return
     }
     val from = if (moveHint.visibility == View.VISIBLE) lp.height.coerceIn(0, full) else 0
+    val startAlpha = if (moveHint.visibility == View.VISIBLE) moveHint.alpha else from / full.toFloat()
     val to = full
-    if (from == to) return
+    if (from == to && startAlpha >= 1f) return
     lp.height = from
-    moveHint.alpha = from / full.toFloat()
+    moveHint.alpha = startAlpha
     moveHint.layoutParams = lp
     moveHint.visibility = View.VISIBLE
     val anim = ValueAnimator.ofInt(from, to)
@@ -147,7 +172,7 @@ internal fun MainActivity.setMoveHintVisible(show: Boolean) {
     anim.addUpdateListener {
         val h = it.animatedValue as Int
         lp.height = h
-        moveHint.alpha = h / full.toFloat()
+        moveHint.alpha = maxOf(startAlpha, h / full.toFloat())
         moveHint.layoutParams = lp
     }
     anim.addListener(object : AnimatorListenerAdapter() {
@@ -228,6 +253,7 @@ internal fun MainActivity.setWindowFocus(
     terminal: View,
     pinned: View
 ) {
+    val previousFocus = focusedWindow[ws]
     focusedWindow[ws] = focused
 
     fun animateBorder(view: View, targetColor: Int) {
@@ -265,4 +291,68 @@ internal fun MainActivity.setWindowFocus(
     bottomWindowForFocus[ws]?.let { bottom ->
         animateBorder(bottom, if (focused == 2) p.cAccent else p.cDim)
     }
+    if (previousFocus != focused && ws == curWs) {
+        val target = when (focused) {
+            0 -> terminal
+            1 -> pinned
+            else -> bottomWindowForFocus[ws]
+        }
+        target?.let { pulseFocus(it) }
+    }
+}
+
+private val focusPulseAnimators = java.util.WeakHashMap<View, ValueAnimator>()
+
+/** A barely-there scale bump on the window that just gained focus. Uses its own animator, not View.animate(). */
+private fun pulseFocus(view: View) {
+    if (view.width <= 0 || view.height <= 0) return
+    focusPulseAnimators.remove(view)?.cancel()
+    view.pivotX = view.width / 2f
+    view.pivotY = view.height / 2f
+    val a = ValueAnimator.ofFloat(0f, 1f)
+    a.duration = 240L
+    a.addUpdateListener {
+        val f = it.animatedValue as Float
+        val scale = 1f + 0.012f * kotlin.math.sin(Math.PI * f.toDouble()).toFloat()
+        view.scaleX = scale
+        view.scaleY = scale
+    }
+    a.addListener(object : AnimatorListenerAdapter() {
+        override fun onAnimationEnd(animation: Animator) {
+            view.scaleX = 1f
+            view.scaleY = 1f
+            if (focusPulseAnimators[view] === animation) focusPulseAnimators.remove(view)
+        }
+    })
+    focusPulseAnimators[view] = a
+    a.start()
+}
+
+/**
+ * Moves focus to the window nearest in the direction (dx, dy) (for example -1, 0 = left), judged from the
+ * windows' centres on screen. Returns false when no visible window lies that way.
+ */
+internal fun MainActivity.focusDirection(ws: Int, dx: Int, dy: Int): Boolean {
+    val visible = tileOrder(ws).filter { windowShown(ws, it) }
+    val currentId = tileIds.getOrNull(focusedWindow[ws])?.takeIf { it in visible } ?: return false
+    val cur = tileView(ws, currentId) ?: return false
+    val cx = (cur.left + cur.right) / 2f
+    val cy = (cur.top + cur.bottom) / 2f
+    var best: String? = null
+    var bestScore = Float.MAX_VALUE
+    for (id in visible) {
+        if (id == currentId) continue
+        val v = tileView(ws, id) ?: continue
+        if (v.width <= 0 || v.height <= 0) continue
+        val vx = (v.left + v.right) / 2f - cx
+        val vy = (v.top + v.bottom) / 2f - cy
+        val along = vx * dx + vy * dy
+        if (along <= 0f) continue
+        val across = if (dx != 0) kotlin.math.abs(vy) else kotlin.math.abs(vx)
+        val score = along + 2f * across
+        if (score < bestScore) { bestScore = score; best = id }
+    }
+    val target = best ?: return false
+    focusWindow(ws, target)
+    return true
 }

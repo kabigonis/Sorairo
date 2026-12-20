@@ -585,7 +585,6 @@ internal fun MainActivity.fillStyleSettings() {
         val currentRatio = (layoutRatioFor(curWs) * 100).toInt()
         val edit = prefs.edit().putBoolean("layout_scope_all", makeAll)
         if (makeAll) {
-            edit.putString("window_layout_mode_global", currentMode)
             edit.putInt("window_layout_ratio_global", currentRatio)
         } else {
             for (ws in 0..4) {
