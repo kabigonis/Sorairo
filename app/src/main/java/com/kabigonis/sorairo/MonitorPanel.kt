@@ -55,6 +55,9 @@ internal fun MainActivity.buildFetch(ws: Int): View {
     val info = txt(11.5f, termFg()).apply {
         setLineSpacing(0f, 0.92f)
         includeFontPadding = false
+        // In a narrow window the details are clipped at the window edge instead of wrapping: the rows keep their
+        // line count (no re-wrapping while windows glide) and the logo beside them never has to shrink to make room.
+        setHorizontallyScrolling(true)
     }
     setFetchText(info)
     fetchInfos[ws] = info
@@ -153,13 +156,15 @@ internal fun MainActivity.logoView(sizeDp: Int = 112): View? {
     }
     val art = archArt
     val artCols = art.lines().maxOf { it.length }
-    // The font size follows the width of the fetch window: the art gets ~30% of the row, clamped to 5-8sp, so a wide
-    // window gets a bigger logo and a narrow one keeps the info column readable.
+    // The font size follows the width of the SCREEN, not of the window the logo happens to be in: the art gets ~36%
+    // of what a half-screen terminal offers (the top bar's dwindle layout), clamped to 5-10sp. It used to follow the
+    // window's own width, so the logo shrank in narrow windows (columns layout, side bars) and rescaled on every
+    // frame while windows glided. Now it keeps one size on every dock and layout; the info column beside it gives.
     return object : TextView(this) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val avail = MeasureSpec.getSize(widthMeasureSpec)
-            if (avail > 0) {
-                val dm = resources.displayMetrics
+            val dm = resources.displayMetrics
+            val avail = dm.widthPixels / 2f - dp(46)
+            if (avail > 0f) {
                 val adv = paint.measureText("M") / paint.textSize
                 val target = avail * 0.36f - dp(16)
                 val lo = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 5f, dm)

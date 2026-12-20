@@ -26,7 +26,7 @@ internal fun MainActivity.cycleWorkspaceLayout(announce: Boolean = true) {
     if (announce) showLayoutNotice("Workspace layout set to $next")
 }
 
-/** A small boxed notice at the top-right of the screen, clear of the bar, that fades away by itself. */
+/** A small boxed notice at the right of the screen next to the bar (under a top bar, above a bottom bar), that fades away by itself. */
 internal fun MainActivity.showLayoutNotice(text: String, ms: Long = 1800L) {
     val root = findViewById<View>(android.R.id.content) ?: return
     if (!root.isShown) return
@@ -59,21 +59,28 @@ internal fun MainActivity.showLayoutNotice(text: String, ms: Long = 1800L) {
     val rl = IntArray(2)
     root.getLocationOnScreen(rl)
     val bar = barRect()
+    val dock = barDock()
     var right = rl[0] + root.width - dp(10)
     var top = rl[1] + dp(10)
     if (bar != null) {
-        when (barDock()) {
+        when (dock) {
             DOCK_TOP -> top = bar.bottom + dp(10)
             DOCK_RIGHT -> right = bar.left - dp(10)
+            // A bottom bar: the notice sits just above it, at the right, like the top bar's sits just below.
+            DOCK_BOTTOM -> top = bar.top - dp(10) - ph
             else -> {}
         }
     }
     val x = (right - pw).coerceAtLeast(rl[0] + dp(4))
+    top = top.coerceAtLeast(rl[1] + dp(4))
     noticePopups[this] = popup
     popup.showAtLocation(root, Gravity.TOP or Gravity.START, x, top)
+    // It slides in from the bar's side: down from a top bar, up from a bottom bar, sideways from a side bar.
+    val slide = dp(6).toFloat()
     tv.alpha = 0f
-    tv.translationY = -dp(6).toFloat()
-    tv.animate().alpha(1f).translationY(0f).setDuration(140L).start()
+    tv.translationX = when (dock) { DOCK_LEFT -> -slide; DOCK_RIGHT -> slide; else -> 0f }
+    tv.translationY = when (dock) { DOCK_TOP -> -slide; DOCK_BOTTOM -> slide; else -> 0f }
+    tv.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(140L).start()
     val hide = Runnable {
         tv.animate().alpha(0f).setDuration(200L).withEndAction { if (popup.isShowing) popup.dismiss() }.start()
     }
