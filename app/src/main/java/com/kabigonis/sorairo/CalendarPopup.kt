@@ -26,7 +26,6 @@ import java.time.temporal.WeekFields
 import java.util.Locale
 
 // Omarchy-style calendar popup. Opens when the normal top-bar clock is tapped.
-// It is deliberately separate from the Dynamic Island (the island replaces the clock when enabled).
 
 /** First cell of a 6-row month grid: the start of the week that contains the 1st. */
 internal fun calendarGridStart(month: YearMonth, firstDow: DayOfWeek): LocalDate {

@@ -16,7 +16,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-// Top bar (Waybar) status updates, workspace indicator and Dynamic Island glue.
+// Top bar (Waybar) status updates, and workspace indicator.
 // Moved verbatim from MainActivity.kt as extension functions on MainActivity.
 
 internal const val BAR_TRANSPARENT = 0
@@ -82,30 +82,10 @@ internal fun MainActivity.updateWsBar() {
     }
 }
 
-internal fun MainActivity.toggleIsland() {
-    val now = SystemClock.elapsedRealtime()
-    val current = islandCore.snapshot(now).current
-    if (current == null) {
-        islandEmptyExpanded = !islandEmptyExpanded
-        islandCore.tap(now)
-    } else {
-        islandEmptyExpanded = false
-        islandCore.tap(now)
-    }
-    refreshIsland()
-}
-
-internal fun MainActivity.refreshIsland() {
-    // Dynamic Island is disabled for this build. Keep the normal clock visible.
-    clock.visibility = View.VISIBLE
-    handler.removeCallbacks(islandWake)
-}
-
 internal fun MainActivity.updateStatus() {
     // A side bar is narrow: the clock shows just the time, with am/pm on its own line.
     clock.text = SimpleDateFormat(if (barIsVertical()) "h:mm\na" else "EEEE h:mm a", Locale.getDefault())
         .format(Date()).replace("AM", "am").replace("PM", "pm")
-    refreshIsland()
 
     val now = SystemClock.elapsedRealtime()
     val rx = TrafficStats.getTotalRxBytes()
