@@ -230,40 +230,89 @@ private fun MainActivity.runMusicScript(name: String): String {
 
 private const val STATUS_ACTION = "com.kabigonis.sorairo.MUSIC_STATUS"
 
+private var liveGen = 0
+private var liveStart = -1
+private var liveEnd = -1
+private var liveActiveGen = -1
+private var liveWs = 0
+private var livePaused = false
+private var liveObserved = false
+private const val LIVE_EVERY_MS = 10_000L
+private const val LIVE_MAX_MS = 5 * 60_000L
+
 private fun MainActivity.statusSoon(ws: Int) {
     if (checkSelfPermission(TERMUX_RUN) == PackageManager.PERMISSION_GRANTED) {
         outViews[ws]?.postDelayed({ musicStatus(ws) }, 4000)
     }
 }
 
-private fun MainActivity.musicStatus(ws: Int) {
-    val p = pal
-    fun note(text: String, c: Int) {
-        history[ws].add(text + "\n", c)
+// Live status pauses when the launcher leaves the screen and resumes when it returns.
+private fun MainActivity.observeLiveLifecycle() {
+    if (liveObserved) return
+    liveObserved = true
+    lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, event ->
+        if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
+            if (liveActiveGen == liveGen) { livePaused = true; liveGen++ }
+        } else if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+            if (livePaused) { livePaused = false; musicWatch(liveWs, 0L, true) }
+        }
+    })
+}
+
+private fun MainActivity.musicWatch(ws: Int, firstDelay: Long, keepBlock: Boolean = false) {
+    if (checkSelfPermission(TERMUX_RUN) != PackageManager.PERMISSION_GRANTED) return
+    liveGen++
+    if (!keepBlock) { liveStart = -1; liveEnd = -1 }
+    val gen = liveGen
+    liveActiveGen = gen
+    liveWs = ws
+    observeLiveLifecycle()
+    val t0 = SystemClock.elapsedRealtime()
+    outViews[ws]?.postDelayed({ musicTick(ws, gen, t0) }, firstDelay)
+}
+
+private fun MainActivity.musicTick(ws: Int, gen: Int, t0: Long) {
+    if (gen != liveGen) return
+    if (SystemClock.elapsedRealtime() - t0 > LIVE_MAX_MS) {
+        liveGen++
+        history[ws].add("nd: live status stopped after 5 min (nd watch to resume)\n", pal.cDim)
         refreshOut(ws)
+        return
     }
+    musicStatus(ws, true)
+    outViews[ws]?.postDelayed({ musicTick(ws, gen, t0) }, LIVE_EVERY_MS)
+}
+
+private fun MainActivity.musicStatus(ws: Int, live: Boolean = false) {
+    val p = pal
     if (checkSelfPermission(TERMUX_RUN) != PackageManager.PERMISSION_GRANTED) {
         requestPermissions(arrayOf(TERMUX_RUN), 4711)
         history[ws].add("nd: allow the Termux permission, then run it again\n", p.cDim)
         return
     }
+    val gen = liveGen
     val receiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             try { unregisterReceiver(this) } catch (_: Exception) {}
+            if (live && gen != liveGen) return
             val r = i.getBundleExtra("result")
             val out = r?.getString("stdout").orEmpty().trim()
-            if (out.isEmpty()) {
-                note("nd: no status back (is ~/.shortcuts set up and musicstatus installed?)", p.cDim)
-            } else {
-                out.lines().forEachIndexed { n, l ->
-                    val color = when {
-                        n == 0 && l.contains("live") -> p.cGreen
-                        n == 0 -> p.cDim
-                        else -> termFg()
-                    }
-                    note(l, color)
+            val failed = out.isEmpty()
+            val lines = if (failed) listOf("nd: no status back (is musicstatus installed in Termux?)") else out.lines()
+            val sb = history[ws]
+            if (live && liveStart >= 0 && liveEnd == sb.length) sb.delete(liveStart, liveEnd)
+            val from = sb.length
+            lines.forEachIndexed { n, l ->
+                val color = when {
+                    failed -> p.cDim
+                    n == 0 && l.contains("live") -> p.cGreen
+                    n == 0 -> p.cDim
+                    else -> termFg()
                 }
+                sb.add(l + "\n", color)
             }
+            if (live) { liveStart = from; liveEnd = sb.length }
+            refreshOut(ws)
         }
     }
     val filter = android.content.IntentFilter(STATUS_ACTION)
@@ -285,7 +334,7 @@ private fun MainActivity.musicStatus(ws: Int) {
             .putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
             .putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pending)
         startService(intent)
-        history[ws].add("nd: asking Termux...\n", p.cDim)
+        if (!live) history[ws].add("nd: asking Termux...\n", p.cDim)
     } catch (e: Exception) {
         try { unregisterReceiver(receiver) } catch (_: Exception) {}
         history[ws].add("nd: couldn't reach Termux (${e.message})\n", p.cDim)
@@ -304,6 +353,7 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
     if (line.isNotEmpty()) {
         val parts = line.split(Regex("\\s+"), 2)
         val cmd = parts[0].lowercase()
+        if (cmd != "nd" && cmd != "ndstatus") liveGen++
         val arg = parts.getOrElse(1) { "" }.trim()
         when (cmd) {
             "help" -> listOf(
@@ -349,13 +399,19 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
                 "  nd             start the music server (and Tailscale)",
                 "  ndo            stop the music server (also: nd off)",
                 "  nd status      server state, uptime, last stop (also: ndstatus)",
+                "  nd watch       live status, refreshes every 10s (nd watch off stops)",
                 "  <app name>     launch (fuzzy match)"
             ).forEach { say(it) }
             "clear" -> sb.clear()
             "nd" -> when (arg.lowercase()) {
                 "status" -> musicStatus(ws)
-                "off" -> { say(runMusicScript("MusicOff"), p.cGreen); statusSoon(ws) }
-                else -> { say(runMusicScript("Music"), p.cGreen); statusSoon(ws) }
+                "watch" -> {
+                    say("nd: live status (every 10s; pauses when you leave the launcher; stops after 5 min or on any other command)", p.cDim)
+                    musicWatch(ws, 0L)
+                }
+                "watch off", "unwatch" -> { liveGen++; say("nd: live status stopped", p.cDim) }
+                "off" -> { liveGen++; say(runMusicScript("MusicOff"), p.cGreen); statusSoon(ws) }
+                else -> { say(runMusicScript("Music"), p.cGreen); musicWatch(ws, 3000L) }
             }
             "ndo" -> { say(runMusicScript("MusicOff"), p.cGreen); statusSoon(ws) }
             "ndstatus" -> musicStatus(ws)
