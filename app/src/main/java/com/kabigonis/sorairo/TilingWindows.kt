@@ -297,7 +297,8 @@ internal fun MainActivity.setWindowFocus(
             1 -> pinned
             else -> bottomWindowForFocus[ws]
         }
-        target?.let { pulseFocus(it) }
+        // The bottom window (monitor/player) doesn't bump when tapped; the border colour change is enough.
+        if (focused != 2) target?.let { pulseFocus(it) }
     }
 }
 
