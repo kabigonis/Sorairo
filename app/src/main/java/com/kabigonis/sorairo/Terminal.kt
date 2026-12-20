@@ -213,26 +213,6 @@ private const val TERMUX_RUN = "com.termux.permission.RUN_COMMAND"
 private fun MainActivity.runMusicScript(name: String): String {
     if (checkSelfPermission(TERMUX_RUN) != PackageManager.PERMISSION_GRANTED) {
         requestPermissions(arrayOf(TERMUX_RUN), 4711)
-        return "music: allow the Termux permission, then run it again"
-    }
-    return try {
-        val intent = Intent("com.termux.RUN_COMMAND")
-            .setClassName("com.termux", "com.termux.app.RunCommandService")
-            .putExtra("com.termux.RUN_COMMAND_PATH",
-                "/data/data/com.termux/files/home/.shortcuts/$name")
-            .putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
-        startService(intent)
-        "music: sent $name to Termux"
-    } catch (e: Exception) {
-        "music: couldn't reach Termux (${e.message})"
-    }
-}
-
-private const val TERMUX_RUN = "com.termux.permission.RUN_COMMAND"
-
-private fun MainActivity.runMusicScript(name: String): String {
-    if (checkSelfPermission(TERMUX_RUN) != PackageManager.PERMISSION_GRANTED) {
-        requestPermissions(arrayOf(TERMUX_RUN), 4711)
         return "nd: allow the Termux permission, then run it again"
     }
     return try {
@@ -366,7 +346,6 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
                 "  dnd [on|off]   silence/allow notifications",
                 "  rec [stop]     screen recording to Movies/Sorairo",
                 "  remind <min>   set a countdown (remind off clears it)",
-                "  music [off]    start/stop the music server (also: musicoff)",
                 "  nd             start the music server (and Tailscale)",
                 "  ndo            stop the music server (also: nd off)",
                 "  nd status      server state, uptime, last stop (also: ndstatus)",
@@ -380,8 +359,6 @@ internal fun MainActivity.runCommand(ws: Int, line: String) {
             }
             "ndo" -> { say(runMusicScript("MusicOff"), p.cGreen); statusSoon(ws) }
             "ndstatus" -> musicStatus(ws)
-            "music" -> say(runMusicScript(if (arg.equals("off", true)) "MusicOff" else "Music"), p.cGreen)
-            "musicoff" -> say(runMusicScript("MusicOff"), p.cGreen)
             "barreset" -> {
                 if (barLocked()) say("bar is locked: unlock it from the tray first", p.cDim)
                 else { resetBarLayout(); setBarDock(DOCK_TOP); say("bar layout reset", p.cGreen) }
