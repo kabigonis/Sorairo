@@ -208,11 +208,27 @@ private fun batteryLine(pct: Int, charging: Boolean, p: MainActivity.Pal): Spann
     }
 }
 
+/** Used and total RAM in bytes. MemAvailable counts reclaimable cache as free, which matches Android's own memory screen. */
+internal fun MainActivity.ramUsage(): Pair<Long, Long> {
+    try {
+        var total = -1L
+        var avail = -1L
+        java.io.File("/proc/meminfo").forEachLine { l ->
+            if (l.startsWith("MemTotal:")) total = l.filter { it.isDigit() }.toLong() * 1024L
+            else if (l.startsWith("MemAvailable:")) avail = l.filter { it.isDigit() }.toLong() * 1024L
+        }
+        if (total > 0L && avail in 0L..total) return Pair(total - avail, total)
+    } catch (_: Exception) {
+    }
+    val mi = ActivityManager.MemoryInfo()
+    (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
+    return Pair(mi.totalMem - mi.availMem, mi.totalMem)
+}
+
 internal fun MainActivity.updateMonitorSummary(ws: Int) {
     val view = monitorSummaries[ws] ?: return
     val p = pal
-    val mi = ActivityManager.MemoryInfo()
-    (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
+    val (ramUsed, ramTotal) = ramUsage()
 
     fun line(label: String, used: Long, total: Long): SpannableStringBuilder {
         val safeTotal = total.coerceAtLeast(1L)
@@ -250,7 +266,7 @@ internal fun MainActivity.updateMonitorSummary(ws: Int) {
     val battery = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
 
     val text = SpannableStringBuilder()
-    text.append(line("RAM", mi.totalMem - mi.availMem, mi.totalMem)).append("\n")
+    text.append(line("RAM", ramUsed, ramTotal)).append("\n")
     text.append(line("Disk", diskUsed, diskTotal)).append("\n")
     if (sdStats == null) {
         text.append("SD   not inserted").append("\n")
@@ -426,8 +442,7 @@ internal fun MainActivity.fetchInto(sb: SpannableStringBuilder) {
         sb.add(k.padEnd(8), p.cBlue).add(v + "\n", fg)
     }
 
-    val mi = ActivityManager.MemoryInfo()
-    (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
+    val (ramUsed, ramTotal) = ramUsage()
     val gb = 1024.0 * 1024 * 1024
     val dm = resources.displayMetrics
     val bt = battTemp()
@@ -436,7 +451,7 @@ internal fun MainActivity.fetchInto(sb: SpannableStringBuilder) {
     sb.add("▣ Hardware ───────────\n", p.cDim)
     kv("PC", "${Build.MANUFACTURER} ${Build.MODEL}")
     kv("SoC", Build.HARDWARE)
-    kv("RAM", "%.1f / %.1f GiB".format((mi.totalMem - mi.availMem) / gb, mi.totalMem / gb))
+    kv("RAM", "%.1f / %.1f GiB".format(ramUsed / gb, ramTotal / gb))
     kv("Screen", "${dm.widthPixels}x${dm.heightPixels}")
     // Battery only: the CPU thermal zones aren't readable on most devices, so that half always showed n/a.
     kv("Temp", if (bt != null) "battery %.1f°C".format(bt) else "n/a")
