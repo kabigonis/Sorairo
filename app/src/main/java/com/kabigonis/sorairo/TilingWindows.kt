@@ -6,7 +6,6 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.graphics.drawable.GradientDrawable
 import android.view.View
-import android.view.animation.AccelerateInterpolator
 
 // Window tiling and focus: layout mode/ratio, window visibility, move/swap/focus helpers.
 // Moved verbatim from MainActivity.kt as extension functions on MainActivity.
@@ -136,26 +135,25 @@ internal fun MainActivity.setMoveHintVisible(show: Boolean) {
             moveHint.alpha = 1f
             return
         }
+        // The strip vanishes at once and the window area eases into the space it frees. Removing the strip moves
+        // the windows up by its height; as a plain layout change that is a one-frame jump (and fading the strip
+        // first only moved the jump into the middle of the swap). So the layout changes now, the area slides from
+        // where it was to where it is, and the tiles re-flow over the same time with the resize glide.
+        val h = moveHint.height
+        val above = (moveHint.parent as? android.view.ViewGroup)?.indexOfChild(moveHint) == 0
+        for (tiles in tileLayouts) tiles?.glideNextResize()
         lp.height = full
         moveHint.layoutParams = lp
-        val fade = ValueAnimator.ofFloat(moveHint.alpha, 0f)
-        fade.duration = 120L
-        fade.interpolator = AccelerateInterpolator()
-        fade.addUpdateListener { moveHint.alpha = it.animatedValue as Float }
-        fade.addListener(object : AnimatorListenerAdapter() {
-            private var cancelled = false
-            override fun onAnimationCancel(animation: Animator) { cancelled = true }
-            override fun onAnimationEnd(animation: Animator) {
-                if (cancelled) return
-                if (moveHintAnimators[this@setMoveHintVisible] === fade) {
-                    moveHintAnimators.remove(this@setMoveHintVisible)
-                }
-                moveHint.visibility = View.GONE
-                moveHint.alpha = 1f
-            }
-        })
-        moveHintAnimators[this] = fade
-        fade.start()
+        moveHint.alpha = 1f
+        moveHint.visibility = View.GONE
+        pager.animate().cancel()
+        if (above && h > 0) {
+            pager.translationY = h.toFloat()
+            pager.animate().translationY(0f).setDuration(240L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+        } else {
+            pager.translationY = 0f
+        }
         return
     }
     val from = if (moveHint.visibility == View.VISIBLE) lp.height.coerceIn(0, full) else 0

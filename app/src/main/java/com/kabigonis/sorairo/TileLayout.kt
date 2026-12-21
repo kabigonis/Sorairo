@@ -55,11 +55,17 @@ internal class TileLayout(context: Context, private val gapPx: Int) : ViewGroup(
         // A bottom bar sits right under the windows: leave the same gap the top bar has above them.
         val bottomPad = if (e == DOCK_BOTTOM) gapPx * 2 / 3 else 0
         if (paddingBottom != bottomPad) setPadding(paddingLeft, paddingTop, paddingRight, bottomPad)
-        if (animateResize && edgeChanged) {
-            animateNextResize = true
-            removeCallbacks(clearResizeFlag)
-            postDelayed(clearResizeFlag, 900L)
-        }
+        if (animateResize && edgeChanged) glideNextResize()
+    }
+
+    /**
+     * The next size change of this layout glides instead of snapping: used when something around it changes
+     * size on purpose (the bar moved, the "move" strip above the windows went away).
+     */
+    fun glideNextResize() {
+        animateNextResize = true
+        removeCallbacks(clearResizeFlag)
+        postDelayed(clearResizeFlag, 900L)
     }
 
     private fun slideX(): Float {
