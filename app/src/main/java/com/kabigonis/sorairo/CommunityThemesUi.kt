@@ -218,7 +218,7 @@ internal fun MainActivity.fillCommunityThemes() {
     }
 
     val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-    header.addView(marketplaceMark(), LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(8) })
+    header.addView(marketplaceMark(), LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
     header.addView(txt(15f, p.cFg, "Theme Marketplace"))
     header.addView(search, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12); marginEnd = dp(8) })
     val filterSlot = LinearLayout(this)
@@ -238,10 +238,26 @@ internal fun MainActivity.fillCommunityThemes() {
         header.addView(button, LinearLayout.LayoutParams(side, side).apply { marginStart = dp(6) })
         return button
     }
+    var shuffle = 0
     iconButton(IconButton.Kind.SHUFFLE, "random theme") {
-        matches.randomOrNull()?.let { t ->
-            showDetail(t, true)
-            grid.setSelection(matches.indexOf(t))
+        val t = matches.filter { it.key != communitySelected }.randomOrNull() ?: matches.firstOrNull()
+        if (t != null) {
+            if (detailOpen) showDetail(null, false)
+            val run = ++shuffle
+            val target = matches.indexOf(t)
+            // A long way off, start a few rows short so the glide stays short and smooth.
+            val near = grid.numColumns * 4
+            val from = grid.firstVisiblePosition
+            if (target > from + near * 2) grid.setSelection(target - near)
+            else if (target < from - near) grid.setSelection(target + near)
+            grid.post {
+                val card = grid.getChildAt(0)?.height ?: 0
+                grid.smoothScrollToPositionFromTop(target, ((grid.height - card) / 2).coerceAtLeast(0), 420)
+            }
+            // Select once it has arrived, unless shuffled again or the list changed meanwhile.
+            grid.postDelayed({
+                if (run == shuffle && matches.getOrNull(target)?.key == t.key) showDetail(t, true)
+            }, 470L)
         }
     }
     var refreshing = false
@@ -564,21 +580,11 @@ internal fun MainActivity.removeCommunityTheme(t: CatalogTheme) {
     sorairoToast(this, "removed ${t.title}", Toast.LENGTH_SHORT)
 }
 
-/** A drawable named marketplace_logo is used when present; otherwise four swatches in the current colors. */
-private fun MainActivity.marketplaceMark(): View {
-    val id = resources.getIdentifier("marketplace_logo", "drawable", packageName)
-    if (id != 0) return ImageView(this).apply { setImageResource(id); setColorFilter(pal.cAccent) }
-    val colors = intArrayOf(pal.cAccent, pal.cBlue, pal.cGreen, pal.cFg)
-    return object : View(this) {
-        private val paint = android.graphics.Paint()
-        override fun onDraw(canvas: android.graphics.Canvas) {
-            val cell = width / 2f
-            colors.forEachIndexed { i, color ->
-                paint.color = color
-                val x = (i % 2) * cell
-                val y = (i / 2) * cell
-                canvas.drawRect(x + 1, y + 1, x + cell - 1, y + cell - 1, paint)
-            }
-        }
+/** The "OMA" wordmark beside the title, set in the app's font. */
+private fun MainActivity.marketplaceMark(): TextView =
+    txt(12f, pal.cAccent, "OMA").apply {
+        setTypeface(font, android.graphics.Typeface.BOLD)
+        letterSpacing = 0.08f
+        setPadding(dp(6), dp(2), dp(5), dp(2))
+        background = box(Color.TRANSPARENT, pal.cAccent)
     }
-}
