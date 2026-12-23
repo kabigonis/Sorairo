@@ -238,26 +238,57 @@ internal fun MainActivity.fillCommunityThemes() {
         header.addView(button, LinearLayout.LayoutParams(side, side).apply { marginStart = dp(6) })
         return button
     }
+    var glide: android.animation.ValueAnimator? = null
     var shuffle = 0
+    fun stopGlide() {
+        shuffle++
+        glide?.cancel()
+        glide = null
+    }
+    // A finger on the grid takes over from the glide.
+    grid.setOnTouchListener { _, event ->
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) stopGlide()
+        false
+    }
     iconButton(IconButton.Kind.SHUFFLE, "random theme") {
         val t = matches.filter { it.key != communitySelected }.randomOrNull() ?: matches.firstOrNull()
         if (t != null) {
+            stopGlide()
+            val run = shuffle
             if (detailOpen) showDetail(null, false)
-            val run = ++shuffle
             val target = matches.indexOf(t)
-            // A long way off, start a few rows short so the glide stays short and smooth.
-            val near = grid.numColumns * 4
-            val from = grid.firstVisiblePosition
-            if (target > from + near * 2) grid.setSelection(target - near)
-            else if (target < from - near) grid.setSelection(target + near)
-            grid.post {
-                val card = grid.getChildAt(0)?.height ?: 0
-                grid.smoothScrollToPositionFromTop(target, ((grid.height - card) / 2).coerceAtLeast(0), 420)
+            val columns = grid.numColumns.coerceAtLeast(1)
+            val row = target / columns
+            val travel = 30 // Rows flown past at most.
+            val from = grid.firstVisiblePosition / columns
+            if (kotlin.math.abs(row - from) > travel) {
+                grid.setSelection((if (row > from) row - travel else row + travel) * columns)
             }
-            // Select once it has arrived, unless shuffled again or the list changed meanwhile.
-            grid.postDelayed({
-                if (run == shuffle && matches.getOrNull(target)?.key == t.key) showDetail(t, true)
-            }, 470L)
+            grid.post post@{
+                val first = grid.getChildAt(0)
+                if (run != shuffle || first == null || matches.getOrNull(target)?.key != t.key) return@post
+                val height = first.height
+                val rows = row - grid.firstVisiblePosition / columns
+                val distance = rows * height + first.top - ((grid.height - height) / 2).coerceAtLeast(0)
+                var moved = 0
+                glide = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = (500L + 25L * kotlin.math.abs(rows)).coerceAtMost(1200L)
+                    // Quick to get going, long soft landing.
+                    interpolator = android.view.animation.PathInterpolator(0.35f, 0f, 0.15f, 1f)
+                    addUpdateListener {
+                        val now = (distance * it.animatedValue as Float).toInt()
+                        grid.scrollListBy(now - moved)
+                        moved = now
+                    }
+                    addListener(object : android.animation.AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                            // Also called after cancel, so check this glide is still the wanted one.
+                            if (run == shuffle && matches.getOrNull(target)?.key == t.key) showDetail(t, true)
+                        }
+                    })
+                    start()
+                }
+            }
         }
     }
     var refreshing = false
