@@ -61,6 +61,14 @@ private fun MainActivity.sampleWallpaper(entry: WallpaperEntry): IntArray {
     return PixelSampler.sample(pixels, width, height)
 }
 
+private val sampleLock = Any()
+
+/** The wallpaper's sampled pixels, decoded at most once even when two background jobs (mode preview, suggestions) ask together. */
+internal fun MainActivity.samplesFor(entry: WallpaperEntry): IntArray = synchronized(sampleLock) {
+    ThemeMatchState.cachedSamples(entry.id)
+        ?: sampleWallpaper(entry).also { ThemeMatchState.cacheSamples(entry.id, it) }
+}
+
 /**
  * Samples the wallpaper (once per wallpaper) and runs the engine, both on a background thread, then stores
  * the result in the tab's state and redraws. The UI thread only ever draws.
@@ -71,9 +79,7 @@ internal fun MainActivity.startThemeMatch(entry: WallpaperEntry, key: String) {
     val light = matchLight
     netPool.execute {
         val outcome = runCatching {
-            val pixels = ThemeMatchState.cachedSamples(entry.id)
-                ?: sampleWallpaper(entry).also { ThemeMatchState.cacheSamples(entry.id, it) }
-            MatchGenerator.generate(pixels, mode, light)
+            MatchGenerator.generate(samplesFor(entry), mode, light)
         }
         ui {
             matchBusy = false
@@ -138,6 +144,9 @@ internal fun MainActivity.buildThemeMatchSection(): View {
         addView(strip)
     })
 
+    // The closest themes to this wallpaper's normal colors, with a button each (see ThemeSuggestionsUi.kt).
+    section.addView(buildSuggestionsSection(entry))
+
     // Mode (23, grouped) and dark/light.
     fun chip(label: String, active: Boolean, action: () -> Unit): TextView =
         txt(11f, if (active) p.cAccent else p.cDim, if (active) "[ $label ]" else label).apply {
@@ -158,6 +167,7 @@ internal fun MainActivity.buildThemeMatchSection(): View {
             addView(row)
         })
     }
+    section.addView(txt(12f, p.cFg, SuggestionsText.HINT).apply { setPadding(dp(2), dp(6), 0, dp(4)) })
     val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     modeRow.addView(chip("dark", !matchLight) { matchLight = false; fillWallpaperSettings() })
     modeRow.addView(chip("light", matchLight) { matchLight = true; fillWallpaperSettings() })
@@ -212,11 +222,8 @@ internal fun MainActivity.buildThemeMatchSection(): View {
         "blu+" to ansi[12], "mag+" to ansi[13], "cyn+" to ansi[14], "acc" to preview.accent
     )))
 
-    val builtIn = pals.take((pals.size - GeneratedThemes.count(this)).coerceAtLeast(0))
-    val near = ThemeMatch.closest(ansi.map { Contrast.parse(it) }, builtIn.map { it.cAnsi })
     val styleNote = "mode " + result.mode.key
-    val nearNote = if (near != null) " · closest built-in: " + builtIn[near.first].name else ""
-    section.addView(txt(10f, p.cDim, styleNote + nearNote).apply { setPadding(dp(2), dp(8), 0, dp(4)) })
+    section.addView(txt(10f, p.cDim, styleNote).apply { setPadding(dp(2), dp(8), 0, dp(4)) })
 
     // Actions.
     val actions = LinearLayout(this).apply {
