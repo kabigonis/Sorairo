@@ -81,7 +81,7 @@ internal fun MainActivity.fillCommunityThemes() {
     setBox.removeAllViews()
     setBox.addView(txt(15f, p.cBlue, "~/config/community-themes"))
     setBox.addView(
-        txt(11f, p.cDim, "made by the community, listed on omarchy.org/themes. tap one to install and apply it. hold an installed one to remove it.").apply {
+        txt(11f, p.cDim, "made by the community, listed on themes.omarchy.org. tap one to install and apply it. hold an installed one to remove it.").apply {
             setPadding(0, dp(2), 0, dp(6))
         }
     )
@@ -136,7 +136,7 @@ internal fun MainActivity.fillCommunityThemes() {
     loadCommunityCatalog { renderCommunityGrid(grid, status, tabs) }
 }
 
-// Shows the saved list straight away, then refreshes it from omarchy.org when it is stale.
+// Shows the saved list straight away, then refreshes it from themes.omarchy.org when it is stale.
 internal fun MainActivity.loadCommunityCatalog(onChange: () -> Unit) {
     if (communityCatalog.isEmpty()) {
         communityStatus = "loading..."
@@ -155,9 +155,9 @@ internal fun MainActivity.loadCommunityCatalog(onChange: () -> Unit) {
             } catch (e: Exception) {
                 ui {
                     communityStatus = if (communityCatalog.isEmpty()) {
-                        "couldn't load the list (${e.message}). check your connection."
+                        "couldn't load the list (${e.message})."
                     } else {
-                        "offline, showing the saved list"
+                        "couldn't refresh, showing the saved list"
                     }
                     onChange()
                 }
