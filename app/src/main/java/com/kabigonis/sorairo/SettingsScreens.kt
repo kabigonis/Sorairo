@@ -546,7 +546,7 @@ internal fun MainActivity.fillStyleSettings() {
     }
     row("theme", pal.name) { showThemePicker() }
     row("community themes", "browse ›") {
-        communityTab = "browse"
+        communityFilter = CatalogFilter()
         switchSettingsContent {
             fillCommunityThemes()
             setScroll.scrollTo(0, 0)

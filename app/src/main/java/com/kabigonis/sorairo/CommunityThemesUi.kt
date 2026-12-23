@@ -2,9 +2,9 @@ package com.kabigonis.sorairo
 
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.ImageView
@@ -14,130 +14,329 @@ import android.widget.TextView
 import android.widget.Toast
 import java.io.File
 
-// Community theme browser UI: catalog, grid, cards, install and remove.
-// Moved verbatim from MainActivity.kt as extension functions on MainActivity.
+// Community theme browser UI. The layout and filtering follow Omarchy Theme Marketplace
+// by tahayvr (https://github.com/tahayvr/omarchy-theme-marketplace-plugin), Apache License 2.0,
+// rewritten from QML to Kotlin and adapted for Android. See THIRD_PARTY.md.
 
-internal fun MainActivity.communityPageSize(): Int {
-    val columns = ((resources.displayMetrics.widthPixels - dp(112)) / dp(170)).coerceIn(2, 8)
-    return columns * 4
-}
+private const val PAGE_SIZE = 24
 
-// Start with the normal preview size. Once Android has measured the actual
-// fixed-size window, fit the first four rows into its remaining space.
-internal fun MainActivity.communityThumbHeight(): Int = dp(112)
-
-internal fun MainActivity.fitInitialCommunityPage(grid: LinearLayout) {
-    if (communityShown > communityPageSize()) return
-    setScroll.post {
-        if (!setScrollInitialized || setScroll.height <= 0) return@post
-        val rows = (0 until minOf(4, grid.childCount))
-            .mapNotNull { grid.getChildAt(it) as? LinearLayout }
-            .filter { it.childCount > 0 && it.getChildAt(0) is LinearLayout }
-        if (rows.isEmpty()) return@post
-
-        // The ScrollView measures the complete content. Reduce only preview
-        // images by the measured overflow; keep titles, labels and controls intact.
-        val overflow = setBox.measuredHeight - setScroll.height
-        if (overflow <= 0) return@post
-        val reductionPerRow = (overflow + dp(8) + rows.size - 1) / rows.size
-        rows.forEach { row ->
-            for (i in 0 until row.childCount) {
-                val card = row.getChildAt(i) as? LinearLayout ?: continue
-                val image = card.getChildAt(0) as? ImageView ?: continue
-                val lp = image.layoutParams
-                lp.height = (lp.height - reductionPerRow).coerceAtLeast(dp(20))
-                image.layoutParams = lp
-            }
-        }
-        setBox.requestLayout()
-        setScroll.post {
-            // A second small correction accounts for font metrics and rounding.
-            val remaining = setBox.measuredHeight - setScroll.height
-            if (remaining > 0) {
-                val correction = (remaining + rows.size - 1) / rows.size
-                rows.forEach { row ->
-                    for (i in 0 until row.childCount) {
-                        val card = row.getChildAt(i) as? LinearLayout ?: continue
-                        val image = card.getChildAt(0) as? ImageView ?: continue
-                        val lp = image.layoutParams
-                        lp.height = (lp.height - correction).coerceAtLeast(dp(12))
-                        image.layoutParams = lp
-                    }
-                }
-                setBox.requestLayout()
-            }
-        }
-    }
-}
+private fun today(): String = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
 
 internal fun MainActivity.fillCommunityThemes() {
     setSettingsWide(true)
-    communityShown = communityPageSize()
-    setScroll.clipChildren = true
-    setScroll.clipToPadding = true
+    communityShown = PAGE_SIZE
     setScroll.isFillViewport = true
     setScroll.isVerticalScrollBarEnabled = false
     val p = pal
+    val wide = resources.displayMetrics.widthPixels >= dp(720)
     setBox.removeAllViews()
-    setBox.addView(txt(15f, p.cBlue, "~/config/community-themes"))
-    setBox.addView(
-        txt(11f, p.cDim, "made by the community, listed on themes.omarchy.org. tap one to install and apply it. hold an installed one to remove it.").apply {
-            setPadding(0, dp(2), 0, dp(6))
+
+    val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    val filters = LinearLayout(this)
+    val chips = LinearLayout(this)
+    val status = txt(11f, p.cDim).apply { setPadding(0, dp(4), 0, dp(4)) }
+    val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    val detail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    val gridScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(grid) }
+    val detailScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(detail) }
+    // Narrow screens have no side pane: a tapped theme takes over from the grid.
+    var detailOpen = false
+    var matches: List<CatalogTheme> = emptyList()
+    val cards = HashMap<String, View>()
+
+    fun cardStroke(view: View, selected: Boolean) {
+        view.background = box(Color.TRANSPARENT, if (selected) p.cAccent else Color.TRANSPARENT)
+    }
+
+    fun showDetail(t: CatalogTheme?, open: Boolean) {
+        cards[communitySelected]?.let { cardStroke(it, false) }
+        communitySelected = t?.key.orEmpty()
+        cards[communitySelected]?.let { cardStroke(it, true) }
+        detailOpen = open && !wide
+        if (!wide) {
+            gridScroll.visibility = if (detailOpen) View.GONE else View.VISIBLE
+            detailScroll.visibility = if (detailOpen) View.VISIBLE else View.GONE
         }
-    )
-    setBox.addView(txt(14f, p.cAccent, "← back").apply {
-        setPadding(0, dp(8), 0, dp(8))
-        setOnClickListener {
-            switchSettingsContent {
-                fillStyleSettings()
-                setScroll.scrollTo(0, 0)
+        detail.removeAllViews()
+        if (t == null) return
+        if (detailOpen) detail.addView(chip("← back to themes", false) { showDetail(t, false) })
+        fillThemeDetail(detail, t)
+        detailScroll.scrollTo(0, 0)
+    }
+
+    fun addPage() {
+        val columns = if (wide) {
+            ((resources.displayMetrics.widthPixels - dp(420)) / dp(190)).coerceIn(2, 5)
+        } else 2
+        val installed = CommunityThemes.installedIds(this)
+        val date = today()
+        matches.subList(grid.childCount * columns, matches.size)
+            .take(PAGE_SIZE)
+            .chunked(columns)
+            .forEach { themes ->
+                val row = LinearLayout(this)
+                for (i in 0 until columns) {
+                    val t = themes.getOrNull(i)
+                    val view = if (t == null) View(this) else {
+                        communityCard(t, t.id in installed, date).also { card ->
+                            cards[t.key] = card
+                            cardStroke(card, t.key == communitySelected)
+                            card.setOnClickListener { showDetail(t, true) }
+                        }
+                    }
+                    row.addView(view, LinearLayout.LayoutParams(0, -2, 1f))
+                }
+                grid.addView(row)
             }
+        communityShown = grid.childCount * columns
+    }
+
+    fun render() {
+        val date = today()
+        val installed = CommunityThemes.installedIds(this)
+        val all = if (communityFilter.installed) {
+            CommunityThemes.installedCatalog(this, communityCatalog)
+        } else communityCatalog
+        fun count(f: CatalogFilter) = queryCatalog(
+            if (f.installed) CommunityThemes.installedCatalog(this, communityCatalog) else communityCatalog,
+            f, installed, communityCollections, date
+        ).size
+        fun apply(f: CatalogFilter) {
+            communityFilter = f
+            render()
         }
-    })
+        val f = communityFilter
+
+        filters.removeAllViews()
+        listOf("All" to "", "Dark" to "dark", "Light" to "light").forEach { (label, mode) ->
+            filters.addView(chip("$label ${count(f.copy(mode = mode))}", f.mode == mode) { apply(f.copy(mode = mode)) })
+        }
+        filters.addView(chip("★ Featured ${count(f.copy(featured = true))}", f.featured) { apply(f.copy(featured = !f.featured)) })
+        filters.addView(chip("New ${count(f.copy(onlyNew = true))}", f.onlyNew) { apply(f.copy(onlyNew = !f.onlyNew)) })
+        filters.addView(chip("Installed ${count(f.copy(installed = true))}", f.installed) { apply(f.copy(installed = !f.installed)) })
+        filters.addView(chip("Video ${count(f.copy(video = true))}", f.video) { apply(f.copy(video = !f.video)) })
+        filters.addView(chip("Sort: ${f.sort.label}", false) {
+            apply(f.copy(sort = CatalogSort.values()[(f.sort.ordinal + 1) % CatalogSort.values().size]))
+        })
+
+        chips.removeAllViews()
+        chips.addView(chip("All themes ${count(f.copy(collection = ""))}", f.collection.isEmpty()) { apply(f.copy(collection = "")) })
+        communityCollections.forEach { c ->
+            chips.addView(chip("${c.title} ${count(f.copy(collection = c.slug))}", f.collection == c.slug) {
+                apply(f.copy(collection = c.slug))
+            })
+        }
+
+        matches = queryCatalog(all, f, installed, communityCollections, date)
+        status.text = when {
+            communityStatus.isNotEmpty() -> communityStatus
+            matches.isEmpty() -> "no themes match"
+            else -> ""
+        }
+        status.visibility = if (status.text.isEmpty()) View.GONE else View.VISIBLE
+        grid.removeAllViews()
+        cards.clear()
+        gridScroll.scrollTo(0, 0)
+        addPage()
+        showDetail(matches.firstOrNull { it.key == communitySelected } ?: matches.firstOrNull(), detailOpen)
+    }
+
+    gridScroll.setOnScrollChangeListener { _, _, y, _, _ ->
+        if (communityShown < matches.size && y + gridScroll.height >= grid.height - dp(200)) {
+            gridScroll.post { if (communityShown < matches.size) addPage() }
+        }
+    }
+
     val search = EditText(this).apply {
-        hint = "search themes"
+        hint = "search by name, author, tag, description, colour or #hex"
         setHintTextColor(p.cDim)
         setTextColor(p.cFg)
         typeface = font
-        textSize = 14f
+        textSize = 13f
         isSingleLine = true
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         background = box(Color.TRANSPARENT, p.cDim)
-        setPadding(dp(10), dp(8), dp(10), dp(8))
-        setText(communityQuery)
+        setPadding(dp(10), dp(7), dp(10), dp(7))
+        setText(communityFilter.query)
+        addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                communityFilter = communityFilter.copy(query = s?.toString().orEmpty())
+                render()
+            }
+        })
     }
-    val tabs = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        setPadding(0, dp(8), 0, dp(2))
-    }
-    val status = txt(11f, p.cDim, communityStatus).apply { setPadding(0, dp(6), 0, dp(2)) }
-    val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    setBox.addView(tabs)
-    setBox.addView(search, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-    setBox.addView(status)
-    setBox.addView(grid)
-    search.addTextChangedListener(object : android.text.TextWatcher {
-        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-        override fun afterTextChanged(s: android.text.Editable?) {
-            communityQuery = s?.toString().orEmpty()
-            communityShown = communityPageSize()
-            renderCommunityGrid(grid, status, tabs)
+
+    val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+    header.addView(txt(15f, p.cFg, "▣ Theme Marketplace"))
+    header.addView(search, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12); marginEnd = dp(8) })
+    header.addView(chip("⤮", false) {
+        matches.randomOrNull()?.let { t ->
+            while (t.key !in cards && communityShown < matches.size) addPage()
+            showDetail(t, true)
+            cards[t.key]?.let { card -> gridScroll.post { gridScroll.smoothScrollTo(0, (card.parent as View).top) } }
         }
     })
-    renderCommunityGrid(grid, status, tabs)
-    // Keep the established full-height outer window; the ScrollView
-    // handles overflow so the header, search and remaining themes scroll inside it.
-    setScroll.post {
-        setScroll.scrollTo(0, 0)
-        setBox.alpha = 0f
-        setBox.animate().alpha(1f).setDuration(120).start()
+    header.addView(chip("↻", false) {
+        communityStatus = "refreshing..."
+        render()
+        communityStatus = ""
+        loadCommunityCatalog(force = true) { render() }
+    })
+    header.addView(chip("✕", false) {
+        switchSettingsContent {
+            fillStyleSettings()
+            setScroll.scrollTo(0, 0)
+        }
+    })
+
+    fun sideways(row: LinearLayout) = android.widget.HorizontalScrollView(this).apply {
+        isHorizontalScrollBarEnabled = false
+        setPadding(0, dp(6), 0, 0)
+        addView(row)
     }
-    loadCommunityCatalog { renderCommunityGrid(grid, status, tabs) }
+    val body = LinearLayout(this).apply { setPadding(0, dp(6), 0, 0) }
+    body.addView(gridScroll, LinearLayout.LayoutParams(0, -1, 1f))
+    if (wide) {
+        body.addView(detailScroll, LinearLayout.LayoutParams(dp(320), -1).apply { marginStart = dp(12) })
+    } else {
+        detailScroll.visibility = View.GONE
+        body.addView(detailScroll, LinearLayout.LayoutParams(0, -1, 1f))
+    }
+    root.addView(header)
+    root.addView(sideways(filters))
+    root.addView(sideways(chips))
+    root.addView(status)
+    root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+    // A fixed height, so the grid and the detail pane scroll on their own.
+    setBox.addView(root, LinearLayout.LayoutParams(-1, dp(480)))
+    setScroll.post {
+        val height = setScroll.height - setBox.paddingTop - setBox.paddingBottom
+        if (height > 0) root.layoutParams = root.layoutParams.apply { this.height = height }
+        setScroll.scrollTo(0, 0)
+    }
+    render()
+    loadCommunityCatalog { render() }
+}
+
+private fun MainActivity.chip(label: String, selected: Boolean, onClick: () -> Unit): TextView =
+    txt(12f, if (selected) pal.cAccent else pal.cFg, label).apply {
+        setPadding(dp(10), dp(7), dp(10), dp(7))
+        background = box(Color.TRANSPARENT, if (selected) pal.cAccent else pal.cDim)
+        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) }
+        setOnClickListener { onClick() }
+    }
+
+/** A preview that stays 16:9 at whatever width its column gets. */
+private fun MainActivity.preview(t: CatalogTheme): ImageView =
+    object : ImageView(this) {
+        override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+            val width = MeasureSpec.getSize(widthSpec)
+            setMeasuredDimension(width, width * 9 / 16)
+        }
+    }.apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        setBackgroundColor((pal.cDim and 0x00FFFFFF) or (0x33 shl 24))
+        loadThumb(t, this)
+    }
+
+private fun MainActivity.communityCard(t: CatalogTheme, installed: Boolean, today: String): View {
+    val p = pal
+    val frame = android.widget.FrameLayout(this)
+    frame.addView(preview(t), android.widget.FrameLayout.LayoutParams(-1, -2))
+    fun badge(label: String, color: Int, side: Int) {
+        frame.addView(txt(10f, color, label).apply {
+            setPadding(dp(5), dp(2), dp(5), dp(2))
+            setBackgroundColor(solidColor())
+        }, android.widget.FrameLayout.LayoutParams(-2, -2, side or Gravity.TOP).apply { setMargins(dp(4), dp(4), dp(4), 0) })
+    }
+    if (t.featured) badge("★ Featured", p.cAccent, Gravity.START)
+    else if (isNewTheme(t, today)) badge("New", p.cFg, Gravity.START)
+    if (installed) badge("✓ Installed", p.cGreen, Gravity.END)
+    return LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(5), dp(5), dp(5), dp(8))
+        addView(frame)
+        listOf(txt(13f, p.cFg, t.title), txt(10f, p.cDim, t.author.ifEmpty { t.owner })).forEach {
+            it.isSingleLine = true
+            it.ellipsize = TextUtils.TruncateAt.END
+            addView(it)
+        }
+    }
+}
+
+private fun MainActivity.fillThemeDetail(into: LinearLayout, t: CatalogTheme) {
+    val p = pal
+    val installed = t.id in CommunityThemes.installedIds(this)
+    val active = installed && t.title == p.name
+    into.addView(preview(t), LinearLayout.LayoutParams(-1, -2))
+    into.addView(txt(20f, p.cFg, t.title).apply { setPadding(0, dp(10), 0, 0) })
+    into.addView(txt(12f, p.cDim, "By ${t.author.ifEmpty { t.owner }}   ★ ${t.stars}"))
+    if (t.description.isNotBlank()) {
+        into.addView(txt(12f, p.cFg, t.description).apply { setPadding(0, dp(6), 0, 0) })
+    }
+    if (t.palette.isNotEmpty()) {
+        val swatches = LinearLayout(this)
+        t.palette.forEach { hex ->
+            swatches.addView(View(this).apply { setBackgroundColor(Color.parseColor(hex)) }, LinearLayout.LayoutParams(0, -1, 1f))
+        }
+        into.addView(swatches, LinearLayout.LayoutParams(-1, dp(22)).apply { topMargin = dp(10) })
+    }
+
+    fun button(label: String, filled: Boolean, onClick: (TextView) -> Unit) {
+        val view = txt(13f, if (filled) p.cBg else p.cFg, label).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            background = box(if (filled) p.cAccent else Color.TRANSPARENT, if (filled) p.cAccent else p.cDim)
+            setOnClickListener { onClick(this) }
+        }
+        into.addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+    }
+    button(if (active) "Active" else if (installed) "Apply ${t.title}" else "Install ${t.title}", !active) { view ->
+        if (installed) {
+            installCommunityTheme(t, view)
+        } else {
+            showSorairoConfirmDialog(
+                "Install theme?",
+                "Install and apply ${t.title}? This also downloads its wallpapers on Wi-Fi.",
+                "Install"
+            ) { installCommunityTheme(t, view) }
+        }
+    }
+    if (installed) {
+        button("Uninstall", false) {
+            showSorairoConfirmDialog(
+                "Uninstall theme?",
+                "Remove ${t.title} from your installed community themes?",
+                "Uninstall"
+            ) { removeCommunityTheme(t) }
+        }
+    }
+    if (t.slug.isNotEmpty()) {
+        button("Theme page", false) {
+            val url = android.net.Uri.parse("https://themes.omarchy.org/themes/" + android.net.Uri.encode(t.slug))
+            runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url)) }
+        }
+    }
+
+    fun info(label: String, value: String) {
+        if (value.isEmpty()) return
+        val row = LinearLayout(this).apply { setPadding(0, dp(7), 0, 0) }
+        row.addView(txt(11f, p.cDim, label), LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(txt(11f, p.cFg, value))
+        into.addView(row)
+    }
+    info("Style", listOf(t.mode, t.hue).filter { it.isNotEmpty() }.joinToString(" · "))
+    if (t.wallpapers > 0) {
+        info("Wallpapers", "${t.wallpapers} · ${t.wallpaperBytes / 1_048_576} MB" + if (t.hasVideo) " · video" else "")
+    }
+    info("Licence", t.license.ifEmpty { "Not stated" })
+    info("Listed", t.addedAt.take(10))
 }
 
 // Shows the saved list straight away, then refreshes it from themes.omarchy.org when it is stale.
-internal fun MainActivity.loadCommunityCatalog(onChange: () -> Unit) {
+internal fun MainActivity.loadCommunityCatalog(force: Boolean = false, onChange: () -> Unit) {
     if (communityCatalog.isEmpty()) {
         communityStatus = "loading..."
         onChange()
@@ -146,12 +345,16 @@ internal fun MainActivity.loadCommunityCatalog(onChange: () -> Unit) {
         var have = communityCatalog
         if (have.isEmpty()) {
             have = CommunityThemes.cachedCatalog(this)
-            if (have.isNotEmpty()) ui { communityCatalog = have; communityStatus = ""; onChange() }
+            if (have.isNotEmpty()) {
+                val saved = CommunityThemes.cachedCollections(this, today())
+                ui { communityCatalog = have; communityCollections = saved; communityStatus = ""; onChange() }
+            }
         }
-        if (have.isEmpty() || !CommunityThemes.catalogIsFresh(this)) {
+        if (force || have.isEmpty() || !CommunityThemes.catalogIsFresh(this)) {
             try {
                 val fresh = CommunityThemes.fetchCatalog(this)
-                ui { communityCatalog = fresh; communityStatus = ""; onChange() }
+                val sets = CommunityThemes.cachedCollections(this, today())
+                ui { communityCatalog = fresh; communityCollections = sets; communityStatus = ""; onChange() }
             } catch (e: Exception) {
                 ui {
                     communityStatus = if (communityCatalog.isEmpty()) {
@@ -164,151 +367,6 @@ internal fun MainActivity.loadCommunityCatalog(onChange: () -> Unit) {
             }
         }
     }
-}
-
-internal fun MainActivity.renderCommunityGrid(
-    grid: LinearLayout,
-    status: TextView,
-    tabs: LinearLayout,
-    animateOut: Boolean = true
-) {
-    if (animateOut && grid.childCount > 0) {
-        val generation = ++communityRenderGeneration
-        grid.animate().cancel()
-        grid.animate().alpha(0f).setDuration(90).withEndAction {
-            if (generation == communityRenderGeneration) {
-                renderCommunityGrid(grid, status, tabs, animateOut = false)
-            }
-        }.start()
-        return
-    }
-    val p = pal
-    grid.animate().cancel()
-    grid.alpha = 0f
-    grid.removeAllViews()
-    tabs.removeAllViews()
-    val installedIds = CommunityThemes.installedIds(this)
-    fun addTab(label: String, id: String, count: Int) {
-        val selected = communityTab == id
-        tabs.addView(txt(13f, if (selected) p.cAccent else p.cDim, "${label} (${count})").apply {
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            background = if (selected) box(Color.TRANSPARENT, p.cAccent) else null
-            setOnClickListener {
-                communityTab = id
-                communityShown = communityPageSize()
-                renderCommunityGrid(grid, status, tabs)
-            }
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-    }
-    val installedThemes = CommunityThemes.installedCatalog(this, communityCatalog)
-    addTab("Browse", "browse", communityCatalog.size)
-    addTab("Installed", "installed", installedThemes.size)
-    val source = if (communityTab == "installed") installedThemes else communityCatalog
-    val q = communityQuery.trim().lowercase()
-    val matches = source.filter {
-        q.isEmpty() || it.title.lowercase().contains(q) || it.label.lowercase().contains(q)
-    }
-    status.text = when {
-        communityStatus.isNotEmpty() -> communityStatus
-        communityCatalog.isEmpty() -> ""
-        matches.isEmpty() -> "nothing matches \"$communityQuery\""
-        else -> if (communityTab == "installed") "${matches.size} installed themes" else "${matches.size} themes"
-    }
-    val installed = installedIds
-    val activeName = pal.name
-    val shown = matches.take(communityShown)
-    val columns = ((resources.displayMetrics.widthPixels - dp(112)) / dp(170)).coerceIn(2, 8)
-    var animationIndex = 0
-    shown.chunked(columns).forEach { cards ->
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(4), 0, dp(4))
-        }
-        cards.forEachIndexed { i, t ->
-            val isInstalled = t.id in installed
-            val card = communityCard(t, isInstalled, isInstalled && t.title == activeName)
-            row.addView(card, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                if (i > 0) marginStart = dp(4)
-                if (i < cards.lastIndex) marginEnd = dp(4)
-            })
-        }
-        row.alpha = 0f
-        grid.addView(row)
-        row.animate().alpha(1f).setStartDelay((animationIndex++ * 18L).coerceAtMost(180L))
-            .setDuration(120).start()
-    }
-    if (matches.size > shown.size) {
-        val more = txt(14f, p.cAccent, "show more (${matches.size - shown.size} left) ›").apply {
-            setPadding(0, dp(12), 0, dp(8))
-            alpha = 0f
-            setOnClickListener {
-                communityShown += communityPageSize()
-                renderCommunityGrid(grid, status, tabs)
-            }
-        }
-        grid.addView(more)
-        more.animate().alpha(1f).setStartDelay((animationIndex * 18L).coerceAtMost(180L))
-            .setDuration(120).start()
-    }
-    grid.animate().alpha(1f).setDuration(120).start()
-    // The initial page must fit completely, including the Show More row.
-    // After the user loads more, normal scrolling can reveal added rows.
-    fitInitialCommunityPage(grid)
-}
-
-internal fun MainActivity.communityCard(t: CatalogTheme, installed: Boolean, active: Boolean): View {
-    val p = pal
-    val card = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(5), dp(5), dp(5), dp(5))
-        background = GradientDrawable().apply {
-            setColor(Color.TRANSPARENT)
-            setStroke(dp(if (active) 2 else 1), if (active) p.cAccent else p.cDim)
-        }
-    }
-    val img = ImageView(this).apply {
-        scaleType = ImageView.ScaleType.CENTER_CROP
-        setBackgroundColor((p.cDim and 0x00FFFFFF) or (0x33 shl 24))
-    }
-    card.addView(img, LinearLayout.LayoutParams(-1, communityThumbHeight()))
-    card.addView(txt(13f, p.cFg, t.title).apply {
-        isSingleLine = true
-        ellipsize = TextUtils.TruncateAt.END
-        setPadding(0, dp(5), 0, 0)
-    })
-    card.addView(txt(10f, p.cDim, t.label).apply {
-        isSingleLine = true
-        ellipsize = TextUtils.TruncateAt.END
-    })
-    val state = txt(
-        11f,
-        if (active) p.cAccent else if (installed) p.cGreen else p.cDim,
-        if (active) "active" else if (installed) "installed" else "tap to install"
-    ).apply { setPadding(0, dp(3), 0, 0) }
-    card.addView(state)
-    card.setOnClickListener {
-        if (installed) {
-            installCommunityTheme(t, state)
-        } else {
-            showSorairoConfirmDialog(
-                "Install theme?",
-                "Install and apply ${t.title}? This also downloads its wallpapers on Wi-Fi.",
-                "Install"
-            ) { installCommunityTheme(t, state) }
-        }
-    }
-    card.setOnLongClickListener {
-        if (installed) {
-            showSorairoConfirmDialog(
-                "Uninstall theme?",
-                "Remove ${t.title} from your installed community themes?",
-                "Uninstall"
-            ) { removeCommunityTheme(t) }
-            true
-        } else false
-    }
-    loadThumb(t, img)
-    return card
 }
 
 internal fun MainActivity.loadThumb(t: CatalogTheme, img: ImageView) {

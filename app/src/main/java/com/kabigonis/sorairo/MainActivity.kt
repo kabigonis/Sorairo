@@ -1189,13 +1189,13 @@ class MainActivity : AppCompatActivity() {
 
     // ================= community themes =================
     internal val netPool = java.util.concurrent.Executors.newFixedThreadPool(3)
-    internal val themeThumbs = android.util.LruCache<String, android.graphics.Bitmap>(30)
+    internal val themeThumbs = android.util.LruCache<String, android.graphics.Bitmap>(80)
     internal var communityCatalog: List<CatalogTheme> = emptyList()
-    internal var communityQuery = ""
     internal var communityShown = 32
-    internal var communityTab = "browse"
+    internal var communityFilter = CatalogFilter()
+    internal var communitySelected = ""
+    internal var communityCollections: List<ThemeCollection> = emptyList()
     internal var communityStatus = ""
-    internal var communityRenderGeneration = 0
     internal val communityBusy = HashSet<String>()
 
 
