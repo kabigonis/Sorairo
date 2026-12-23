@@ -1190,10 +1190,18 @@ class MainActivity : AppCompatActivity() {
     // ================= community themes =================
     internal val netPool = java.util.concurrent.Executors.newFixedThreadPool(3)
     internal val catalogPool = java.util.concurrent.Executors.newSingleThreadExecutor()
-    internal val thumbPool = java.util.concurrent.Executors.newFixedThreadPool(6)
-    internal val themeThumbs = android.util.LruCache<String, android.graphics.Bitmap>(80)
+    // Newest request first, so what is on screen loads before what was scrolled past.
+    internal val thumbPool = java.util.concurrent.ThreadPoolExecutor(
+        4, 4, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+        object : java.util.concurrent.LinkedBlockingDeque<Runnable>() {
+            override fun offer(e: Runnable): Boolean = offerFirst(e)
+        }
+    )
+    internal val themeThumbs = object : android.util.LruCache<String, android.graphics.Bitmap>(16 * 1024 * 1024) {
+        // Sized in bytes, not pictures.
+        override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.byteCount
+    }
     internal var communityCatalog: List<CatalogTheme> = emptyList()
-    internal var communityShown = 32
     internal var communityFilter = CatalogFilter()
     internal var communitySelected = ""
     internal var communityCollections: List<ThemeCollection> = emptyList()

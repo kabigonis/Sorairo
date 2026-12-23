@@ -1,6 +1,8 @@
 package com.kabigonis.sorairo
 
-import android.animation.ObjectAnimator
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -18,34 +20,42 @@ internal class IconButton(context: Context, private val kind: Kind, color: Int) 
         this.color = color
     }
     private var angle = 0f
-    private var spinner: ObjectAnimator? = null
+    private var spinner: ValueAnimator? = null
+    private var stopping = false
 
-    @Suppress("unused") // read and written by the animator
-    var spinAngle: Float
-        get() = angle
-        set(value) { angle = value; invalidate() }
-
+    /** Stopping waits for the turn in progress, so even an instant refresh is seen to spin. */
     fun spin(on: Boolean) {
-        spinner?.cancel()
-        spinner = null
-        spinAngle = 0f
-        if (!on) return
-        spinner = ObjectAnimator.ofFloat(this, "spinAngle", 0f, 360f).apply {
-            duration = 800L
-            repeatCount = ObjectAnimator.INFINITE
+        stopping = !on
+        if (!on || spinner != null) return
+        spinner = ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = 600L
+            repeatCount = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
+            addUpdateListener { angle = it.animatedValue as Float; invalidate() }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationRepeat(animation: Animator) {
+                    if (stopping) halt()
+                }
+            })
             start()
         }
     }
 
+    private fun halt() {
+        spinner?.cancel()
+        spinner = null
+        angle = 0f
+        invalidate()
+    }
+
     override fun onDetachedFromWindow() {
-        spin(false)
+        halt()
         super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
-        val s = minOf(width, height) * 0.5f
-        paint.strokeWidth = s * 0.11f
+        val s = minOf(width, height) * 0.42f
+        paint.strokeWidth = s * 0.09f
         canvas.translate((width - s) / 2f, (height - s) / 2f)
         fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
             canvas.drawLine(x1 * s, y1 * s, x2 * s, y2 * s, paint)

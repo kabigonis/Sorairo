@@ -190,6 +190,20 @@ object CommunityThemes {
         file
     }.getOrNull()
 
+    private const val MAX_CACHE_BYTES = 30L * 1024 * 1024
+
+    /** Keeps saved screenshots under the limit, dropping the oldest, and removes catalogs older builds saved. */
+    fun trimCache(context: Context) {
+        listOf("theme-catalog.html", "theme-catalog.json").forEach {
+            File(catalogFile(context).parentFile, it).delete()
+        }
+        var total = 0L
+        imageDir(context).listFiles()?.sortedByDescending { it.lastModified() }?.forEach {
+            total += it.length()
+            if (total > MAX_CACHE_BYTES) it.delete()
+        }
+    }
+
     // ---------------------------------------------------------------- install
 
     internal fun idFor(owner: String, repo: String): String =

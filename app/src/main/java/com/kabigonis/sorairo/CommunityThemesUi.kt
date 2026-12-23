@@ -19,13 +19,10 @@ import java.io.File
 // by tahayvr (https://github.com/tahayvr/omarchy-theme-marketplace-plugin), Apache License 2.0,
 // rewritten from QML to Kotlin and adapted for Android. See THIRD_PARTY.md.
 
-private const val PAGE_SIZE = 24
-
 private fun today(): String = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
 
 internal fun MainActivity.fillCommunityThemes() {
     setSettingsWide(true)
-    communityShown = PAGE_SIZE
     setScroll.isFillViewport = true
     setScroll.isVerticalScrollBarEnabled = false
     val p = pal
@@ -41,15 +38,22 @@ internal fun MainActivity.fillCommunityThemes() {
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(0, dp(40), 0, 0)
     }
-    val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    val gridBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(empty); addView(grid) }
+    // A GridView only keeps the cards on screen and reuses them while scrolling.
+    val grid = android.widget.GridView(this).apply {
+        numColumns = if (wide) ((resources.displayMetrics.widthPixels - dp(420)) / dp(190)).coerceIn(2, 5) else 2
+        stretchMode = android.widget.GridView.STRETCH_COLUMN_WIDTH
+        selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        isVerticalScrollBarEnabled = false
+    }
+    val gridArea = android.widget.FrameLayout(this).apply { addView(grid); addView(empty) }
     val detail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    val gridScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(gridBox) }
     val detailScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(detail) }
     // Narrow screens have no side pane: a tapped theme takes over from the grid.
     var detailOpen = false
     var matches: List<CatalogTheme> = emptyList()
-    val cards = HashMap<String, View>()
+    var installedNow: Set<String> = emptySet()
+    var date = today()
+    var firstDraw = true
 
     // Same 180 ms colour ease as the window focus border.
     fun easeStroke(view: View, color: Int) {
@@ -70,12 +74,14 @@ internal fun MainActivity.fillCommunityThemes() {
 
     fun showDetail(t: CatalogTheme?, open: Boolean) {
         val changed = t?.key.orEmpty() != communitySelected || detail.childCount == 0 || open != detailOpen
-        cards[communitySelected]?.let { cardStroke(it, false) }
         communitySelected = t?.key.orEmpty()
-        cards[communitySelected]?.let { cardStroke(it, true) }
+        for (i in 0 until grid.childCount) {
+            val card = grid.getChildAt(i) as ThemeCard
+            cardStroke(card, card.key == communitySelected)
+        }
         detailOpen = open && !wide
         if (!wide) {
-            gridScroll.visibility = if (detailOpen) View.GONE else View.VISIBLE
+            gridArea.visibility = if (detailOpen) View.GONE else View.VISIBLE
             detailScroll.visibility = if (detailOpen) View.VISIBLE else View.GONE
         }
         detail.removeAllViews()
@@ -91,32 +97,23 @@ internal fun MainActivity.fillCommunityThemes() {
         }
     }
 
-    fun addPage() {
-        val columns = if (wide) {
-            ((resources.displayMetrics.widthPixels - dp(420)) / dp(190)).coerceIn(2, 5)
-        } else 2
-        val installed = CommunityThemes.installedIds(this)
-        val date = today()
-        matches.subList(grid.childCount * columns, matches.size)
-            .take(PAGE_SIZE)
-            .chunked(columns)
-            .forEach { themes ->
-                val row = LinearLayout(this)
-                for (i in 0 until columns) {
-                    val t = themes.getOrNull(i)
-                    val view = if (t == null) View(this) else {
-                        communityCard(t, t.id in installed, date).also { card ->
-                            cards[t.key] = card
-                            cardStroke(card, t.key == communitySelected)
-                            card.setOnClickListener { showDetail(t, true) }
-                        }
-                    }
-                    row.addView(view, LinearLayout.LayoutParams(0, -2, 1f))
-                }
-                grid.addView(row)
-            }
-        communityShown = grid.childCount * columns
+    val adapter = object : android.widget.BaseAdapter() {
+        override fun getCount() = matches.size
+        override fun getItem(position: Int) = matches[position]
+        override fun getItemId(position: Int) = position.toLong()
+        override fun getView(position: Int, old: View?, parent: android.view.ViewGroup): View {
+            val card = old as? ThemeCard ?: ThemeCard(this@fillCommunityThemes)
+            val t = matches[position]
+            card.show(t, t.id in installedNow, date)
+            // A reused card takes its border at once; only taps ease it.
+            val color = if (t.key == communitySelected) p.cAccent else Color.TRANSPARENT
+            (card.background as GradientDrawable).setStroke(dp(2), color)
+            card.tag = color
+            return card
+        }
     }
+    grid.adapter = adapter
+    grid.setOnItemClickListener { _, _, position, _ -> showDetail(matches[position], true) }
 
     var redraw: () -> Unit = {}
     fun setFilter(f: CatalogFilter) {
@@ -150,8 +147,9 @@ internal fun MainActivity.fillCommunityThemes() {
     val sets = HashMap<String, TextView>()
 
     fun render() {
-        val date = today()
+        date = today()
         val installed = CommunityThemes.installedIds(this)
+        installedNow = installed
         val own = CommunityThemes.installedCatalog(this, communityCatalog)
         fun count(f: CatalogFilter) =
             queryCatalog(if (f.installed) own else communityCatalog, f, installed, communityCollections, date).size
@@ -186,22 +184,17 @@ internal fun MainActivity.fillCommunityThemes() {
                 fillCommunityThemes()
             }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
         }
-        grid.removeAllViews()
-        cards.clear()
-        gridScroll.scrollTo(0, 0)
-        addPage()
+        adapter.notifyDataSetChanged()
         showDetail(matches.firstOrNull { it.key == communitySelected } ?: matches.firstOrNull(), detailOpen)
+        // Reopening the screen returns to the chosen theme; a new filter starts at the top.
+        val start = if (firstDraw) matches.indexOfFirst { it.key == communitySelected } else 0
+        grid.setSelection(start.coerceAtLeast(0))
+        if (matches.isNotEmpty()) firstDraw = false
         grid.animate().cancel()
         grid.alpha = 0f
         grid.animate().alpha(1f).setDuration(160L).start()
     }
     redraw = { render() }
-
-    gridScroll.setOnScrollChangeListener { _, _, y, _, _ ->
-        if (communityShown < matches.size && y + gridScroll.height >= grid.height - dp(200)) {
-            gridScroll.post { if (communityShown < matches.size) addPage() }
-        }
-    }
 
     val search = EditText(this).apply {
         hint = "search by name, author, tag, description, colour or #hex"
@@ -230,32 +223,47 @@ internal fun MainActivity.fillCommunityThemes() {
     header.addView(search, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12); marginEnd = dp(8) })
     val filterSlot = LinearLayout(this)
     header.addView(filterSlot, LinearLayout.LayoutParams(-2, -2))
+    val side = chip("A", false) {}.let { sample ->
+        val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        sample.measure(free, free)
+        sample.measuredHeight
+    }
+    // Square, and as tall as the filter chips, like the plugin's.
     fun iconButton(kind: IconButton.Kind, label: String, onClick: () -> Unit): IconButton {
         val button = IconButton(this, kind, p.cFg).apply {
             contentDescription = label
             background = box(Color.TRANSPARENT, p.cDim)
             setOnClickListener { onClick() }
         }
-        header.addView(button, LinearLayout.LayoutParams(dp(44), dp(40)).apply { marginStart = dp(6) })
+        header.addView(button, LinearLayout.LayoutParams(side, side).apply { marginStart = dp(6) })
         return button
     }
     iconButton(IconButton.Kind.SHUFFLE, "random theme") {
         matches.randomOrNull()?.let { t ->
-            while (t.key !in cards && communityShown < matches.size) addPage()
             showDetail(t, true)
-            cards[t.key]?.let { card -> gridScroll.post { gridScroll.smoothScrollTo(0, (card.parent as View).top) } }
+            grid.setSelection(matches.indexOf(t))
         }
     }
     var refreshing = false
     lateinit var refresh: IconButton
+    fun note(text: String) {
+        status.text = text
+        status.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+    }
     refresh = iconButton(IconButton.Kind.REFRESH, "refresh the list") {
         if (!refreshing) {
             refreshing = true
             refresh.spin(true)
+            note("checking for new themes...")
             loadCommunityCatalog(force = true) { changed ->
                 refreshing = false
                 refresh.spin(false)
-                if (changed) render()
+                if (changed) {
+                    render()
+                } else {
+                    note("already up to date")
+                    status.postDelayed({ note(communityStatus) }, 1500L)
+                }
             }
         }
     }
@@ -273,7 +281,7 @@ internal fun MainActivity.fillCommunityThemes() {
     val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     left.addView(sideways(chips))
     left.addView(status)
-    left.addView(gridScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+    left.addView(gridArea, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
     val body = LinearLayout(this).apply { setPadding(0, dp(8), 0, 0) }
     body.addView(left, LinearLayout.LayoutParams(0, -1, 1f))
     if (wide) {
@@ -304,6 +312,7 @@ internal fun MainActivity.fillCommunityThemes() {
         setScroll.scrollTo(0, 0)
     }
     render()
+    catalogPool.execute { CommunityThemes.trimCache(this) }
     loadCommunityCatalog { changed -> if (changed) render() }
 }
 
@@ -316,7 +325,7 @@ private fun MainActivity.chip(label: String, selected: Boolean, onClick: () -> U
     }
 
 /** A preview that stays 16:9 at whatever width its column gets. */
-private fun MainActivity.preview(t: CatalogTheme): ImageView =
+private fun MainActivity.previewView(): ImageView =
     object : ImageView(this) {
         override fun onMeasure(widthSpec: Int, heightSpec: Int) {
             val width = MeasureSpec.getSize(widthSpec)
@@ -325,31 +334,60 @@ private fun MainActivity.preview(t: CatalogTheme): ImageView =
     }.apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         setBackgroundColor((pal.cDim and 0x00FFFFFF) or (0x33 shl 24))
-        loadThumb(t, this)
     }
 
-private fun MainActivity.communityCard(t: CatalogTheme, installed: Boolean, today: String): View {
-    val p = pal
-    val frame = android.widget.FrameLayout(this)
-    frame.addView(preview(t), android.widget.FrameLayout.LayoutParams(-1, -2))
-    fun badge(label: String, color: Int, side: Int) {
-        frame.addView(txt(10f, color, label).apply {
-            setPadding(dp(5), dp(2), dp(5), dp(2))
-            setBackgroundColor(solidColor())
-        }, android.widget.FrameLayout.LayoutParams(-2, -2, side or Gravity.TOP).apply { setMargins(dp(4), dp(4), dp(4), 0) })
-    }
-    if (t.featured) badge("★ Featured", p.cAccent, Gravity.START)
-    else if (isNewTheme(t, today)) badge("New", p.cFg, Gravity.START)
-    if (installed) badge("✓ Installed", p.cGreen, Gravity.END)
-    return LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(5), dp(5), dp(5), dp(8))
+/** One grid cell, built once and refilled as the grid reuses it. */
+private class ThemeCard(private val main: MainActivity) : LinearLayout(main) {
+    var key = ""
+        private set
+    private val p = main.pal
+    private val image = main.previewView()
+    private val start = badge()
+    private val end = badge()
+    private val title = main.txt(13f, p.cFg)
+    private val author = main.txt(10f, p.cDim)
+
+    init {
+        orientation = VERTICAL
+        setPadding(main.dp(5), main.dp(5), main.dp(5), main.dp(8))
+        background = GradientDrawable().apply { setStroke(main.dp(2), Color.TRANSPARENT) }
+        val frame = android.widget.FrameLayout(main)
+        frame.addView(image, android.widget.FrameLayout.LayoutParams(-1, -2))
+        listOf(start to Gravity.START, end to Gravity.END).forEach { (view, side) ->
+            frame.addView(view, android.widget.FrameLayout.LayoutParams(-2, -2, side or Gravity.TOP).apply {
+                setMargins(main.dp(4), main.dp(4), main.dp(4), 0)
+            })
+        }
         addView(frame)
-        listOf(txt(13f, p.cFg, t.title), txt(10f, p.cDim, t.author.ifEmpty { t.owner })).forEach {
+        listOf(title, author).forEach {
             it.isSingleLine = true
             it.ellipsize = TextUtils.TruncateAt.END
             addView(it)
         }
+    }
+
+    private fun badge() = main.txt(10f, p.cFg).apply {
+        setPadding(main.dp(5), main.dp(2), main.dp(5), main.dp(2))
+        setBackgroundColor(main.solidColor())
+    }
+
+    private fun set(view: TextView, text: String, color: Int) {
+        view.text = text
+        view.setTextColor(color)
+        view.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    fun show(t: CatalogTheme, installed: Boolean, today: String) {
+        key = t.key
+        title.text = t.title
+        author.text = t.author.ifEmpty { t.owner }
+        when {
+            t.featured -> set(start, "★ Featured", p.cAccent)
+            isNewTheme(t, today) -> set(start, "New", p.cFg)
+            else -> set(start, "", p.cFg)
+        }
+        set(end, if (installed) "✓ Installed" else "", p.cGreen)
+        main.loadThumb(t, image)
     }
 }
 
@@ -357,7 +395,7 @@ private fun MainActivity.fillThemeDetail(into: LinearLayout, t: CatalogTheme) {
     val p = pal
     val installed = t.id in CommunityThemes.installedIds(this)
     val active = installed && t.title == p.name
-    into.addView(preview(t), LinearLayout.LayoutParams(-1, -2))
+    into.addView(previewView().also { loadThumb(t, it) }, LinearLayout.LayoutParams(-1, -2))
     into.addView(txt(20f, p.cFg, t.title).apply { setPadding(0, dp(10), 0, 0) })
     into.addView(txt(12f, p.cDim, "By ${t.author.ifEmpty { t.owner }}   ★ ${t.stars}"))
     if (t.description.isNotBlank()) {
