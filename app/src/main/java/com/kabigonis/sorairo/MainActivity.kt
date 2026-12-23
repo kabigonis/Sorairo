@@ -1189,6 +1189,8 @@ class MainActivity : AppCompatActivity() {
 
     // ================= community themes =================
     internal val netPool = java.util.concurrent.Executors.newFixedThreadPool(3)
+    internal val catalogPool = java.util.concurrent.Executors.newSingleThreadExecutor()
+    internal val thumbPool = java.util.concurrent.Executors.newFixedThreadPool(6)
     internal val themeThumbs = android.util.LruCache<String, android.graphics.Bitmap>(80)
     internal var communityCatalog: List<CatalogTheme> = emptyList()
     internal var communityShown = 32

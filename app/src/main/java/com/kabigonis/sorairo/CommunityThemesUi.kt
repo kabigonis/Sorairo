@@ -2,6 +2,7 @@ package com.kabigonis.sorairo
 
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
@@ -32,23 +33,43 @@ internal fun MainActivity.fillCommunityThemes() {
     setBox.removeAllViews()
 
     val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    val filters = LinearLayout(this)
+    val filters = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
     val chips = LinearLayout(this)
     val status = txt(11f, p.cDim).apply { setPadding(0, dp(4), 0, dp(4)) }
+    val empty = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(0, dp(40), 0, 0)
+    }
     val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    val gridBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(empty); addView(grid) }
     val detail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    val gridScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(grid) }
+    val gridScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(gridBox) }
     val detailScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(detail) }
     // Narrow screens have no side pane: a tapped theme takes over from the grid.
     var detailOpen = false
     var matches: List<CatalogTheme> = emptyList()
     val cards = HashMap<String, View>()
 
+    // Same 180 ms colour ease as the window focus border.
+    fun easeStroke(view: View, color: Int) {
+        val shape = view.background as? GradientDrawable ?: return
+        val from = view.tag as? Int ?: Color.TRANSPARENT
+        view.tag = color
+        if (from == color) return
+        android.animation.ValueAnimator.ofObject(android.animation.ArgbEvaluator(), from, color).apply {
+            duration = 180L
+            addUpdateListener { if (view.tag == color) shape.setStroke(dp(2), it.animatedValue as Int) }
+        }.start()
+    }
+
     fun cardStroke(view: View, selected: Boolean) {
-        view.background = box(Color.TRANSPARENT, if (selected) p.cAccent else Color.TRANSPARENT)
+        if (view.background == null) view.background = GradientDrawable().apply { setStroke(dp(2), Color.TRANSPARENT) }
+        easeStroke(view, if (selected) p.cAccent else Color.TRANSPARENT)
     }
 
     fun showDetail(t: CatalogTheme?, open: Boolean) {
+        val changed = t?.key.orEmpty() != communitySelected || detail.childCount == 0 || open != detailOpen
         cards[communitySelected]?.let { cardStroke(it, false) }
         communitySelected = t?.key.orEmpty()
         cards[communitySelected]?.let { cardStroke(it, true) }
@@ -61,7 +82,13 @@ internal fun MainActivity.fillCommunityThemes() {
         if (t == null) return
         if (detailOpen) detail.addView(chip("← back to themes", false) { showDetail(t, false) })
         fillThemeDetail(detail, t)
-        detailScroll.scrollTo(0, 0)
+        if (changed) {
+            detailScroll.scrollTo(0, 0)
+            detail.alpha = 0f
+            detail.translationY = dp(8).toFloat()
+            detail.animate().alpha(1f).translationY(0f).setDuration(170L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+        }
     }
 
     fun addPage() {
@@ -91,55 +118,84 @@ internal fun MainActivity.fillCommunityThemes() {
         communityShown = grid.childCount * columns
     }
 
+    var redraw: () -> Unit = {}
+    fun setFilter(f: CatalogFilter) {
+        communityFilter = f
+        redraw()
+    }
+
+    fun style(view: TextView, label: String, selected: Boolean) {
+        view.text = label
+        view.setTextColor(if (selected) p.cAccent else p.cFg)
+        easeStroke(view, if (selected) p.cAccent else p.cDim)
+    }
+    fun toggle(row: LinearLayout, onClick: () -> Unit): TextView =
+        chip("", false, onClick).also { view ->
+            view.background = GradientDrawable().apply { setStroke(dp(2), p.cDim) }
+            view.tag = p.cDim
+            row.addView(view)
+        }
+
+    val modes = listOf("All" to "", "Dark" to "dark", "Light" to "light").map { (label, mode) ->
+        Triple(label, mode, toggle(filters) { setFilter(communityFilter.copy(mode = mode)) })
+    }
+    val featured = toggle(filters) { setFilter(communityFilter.copy(featured = !communityFilter.featured)) }
+    val fresh = toggle(filters) { setFilter(communityFilter.copy(onlyNew = !communityFilter.onlyNew)) }
+    val mine = toggle(filters) { setFilter(communityFilter.copy(installed = !communityFilter.installed)) }
+    val video = toggle(filters) { setFilter(communityFilter.copy(video = !communityFilter.video)) }
+    val sort = toggle(filters) {
+        val next = CatalogSort.values()[(communityFilter.sort.ordinal + 1) % CatalogSort.values().size]
+        setFilter(communityFilter.copy(sort = next))
+    }
+    val sets = HashMap<String, TextView>()
+
     fun render() {
         val date = today()
         val installed = CommunityThemes.installedIds(this)
-        val all = if (communityFilter.installed) {
-            CommunityThemes.installedCatalog(this, communityCatalog)
-        } else communityCatalog
-        fun count(f: CatalogFilter) = queryCatalog(
-            if (f.installed) CommunityThemes.installedCatalog(this, communityCatalog) else communityCatalog,
-            f, installed, communityCollections, date
-        ).size
-        fun apply(f: CatalogFilter) {
-            communityFilter = f
-            render()
-        }
+        val own = CommunityThemes.installedCatalog(this, communityCatalog)
+        fun count(f: CatalogFilter) =
+            queryCatalog(if (f.installed) own else communityCatalog, f, installed, communityCollections, date).size
         val f = communityFilter
 
-        filters.removeAllViews()
-        listOf("All" to "", "Dark" to "dark", "Light" to "light").forEach { (label, mode) ->
-            filters.addView(chip("$label ${count(f.copy(mode = mode))}", f.mode == mode) { apply(f.copy(mode = mode)) })
-        }
-        filters.addView(chip("★ Featured ${count(f.copy(featured = true))}", f.featured) { apply(f.copy(featured = !f.featured)) })
-        filters.addView(chip("New ${count(f.copy(onlyNew = true))}", f.onlyNew) { apply(f.copy(onlyNew = !f.onlyNew)) })
-        filters.addView(chip("Installed ${count(f.copy(installed = true))}", f.installed) { apply(f.copy(installed = !f.installed)) })
-        filters.addView(chip("Video ${count(f.copy(video = true))}", f.video) { apply(f.copy(video = !f.video)) })
-        filters.addView(chip("Sort: ${f.sort.label}", false) {
-            apply(f.copy(sort = CatalogSort.values()[(f.sort.ordinal + 1) % CatalogSort.values().size]))
-        })
+        modes.forEach { (label, mode, view) -> style(view, "$label ${count(f.copy(mode = mode))}", f.mode == mode) }
+        style(featured, "★ Featured ${count(f.copy(featured = true))}", f.featured)
+        style(fresh, "New ${count(f.copy(onlyNew = true))}", f.onlyNew)
+        style(mine, "Installed ${count(f.copy(installed = true))}", f.installed)
+        style(video, "Video ${count(f.copy(video = true))}", f.video)
+        style(sort, "Sort: ${f.sort.label}", false)
 
-        chips.removeAllViews()
-        chips.addView(chip("All themes ${count(f.copy(collection = ""))}", f.collection.isEmpty()) { apply(f.copy(collection = "")) })
-        communityCollections.forEach { c ->
-            chips.addView(chip("${c.title} ${count(f.copy(collection = c.slug))}", f.collection == c.slug) {
-                apply(f.copy(collection = c.slug))
-            })
+        val wanted = listOf("" to "All themes") + communityCollections.map { it.slug to it.title }
+        if (sets.keys != wanted.map { it.first }.toSet()) {
+            sets.clear()
+            chips.removeAllViews()
+            wanted.forEach { (slug, _) -> sets[slug] = toggle(chips) { setFilter(communityFilter.copy(collection = slug)) } }
+        }
+        wanted.forEach { (slug, title) ->
+            style(sets.getValue(slug), "$title ${count(f.copy(collection = slug))}", f.collection == slug)
         }
 
-        matches = queryCatalog(all, f, installed, communityCollections, date)
-        status.text = when {
-            communityStatus.isNotEmpty() -> communityStatus
-            matches.isEmpty() -> "no themes match"
-            else -> ""
+        matches = queryCatalog(if (f.installed) own else communityCatalog, f, installed, communityCollections, date)
+        status.text = communityStatus
+        status.visibility = if (communityStatus.isEmpty()) View.GONE else View.VISIBLE
+        empty.removeAllViews()
+        if (matches.isEmpty() && communityCatalog.isNotEmpty()) {
+            empty.addView(txt(13f, p.cDim, "no theme matches all of these filters"))
+            empty.addView(chip("clear filters", true) {
+                // The search box clears itself through its own listener.
+                communityFilter = CatalogFilter(sort = communityFilter.sort)
+                fillCommunityThemes()
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
         }
-        status.visibility = if (status.text.isEmpty()) View.GONE else View.VISIBLE
         grid.removeAllViews()
         cards.clear()
         gridScroll.scrollTo(0, 0)
         addPage()
         showDetail(matches.firstOrNull { it.key == communitySelected } ?: matches.firstOrNull(), detailOpen)
+        grid.animate().cancel()
+        grid.alpha = 0f
+        grid.animate().alpha(1f).setDuration(160L).start()
     }
+    redraw = { render() }
 
     gridScroll.setOnScrollChangeListener { _, _, y, _, _ ->
         if (communityShown < matches.size && y + gridScroll.height >= grid.height - dp(200)) {
@@ -169,46 +225,77 @@ internal fun MainActivity.fillCommunityThemes() {
     }
 
     val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-    header.addView(txt(15f, p.cFg, "▣ Theme Marketplace"))
+    header.addView(marketplaceMark(), LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(8) })
+    header.addView(txt(15f, p.cFg, "Theme Marketplace"))
     header.addView(search, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12); marginEnd = dp(8) })
-    header.addView(chip("⤮", false) {
+    val filterSlot = LinearLayout(this)
+    header.addView(filterSlot, LinearLayout.LayoutParams(-2, -2))
+    fun iconButton(kind: IconButton.Kind, label: String, onClick: () -> Unit): IconButton {
+        val button = IconButton(this, kind, p.cFg).apply {
+            contentDescription = label
+            background = box(Color.TRANSPARENT, p.cDim)
+            setOnClickListener { onClick() }
+        }
+        header.addView(button, LinearLayout.LayoutParams(dp(44), dp(40)).apply { marginStart = dp(6) })
+        return button
+    }
+    iconButton(IconButton.Kind.SHUFFLE, "random theme") {
         matches.randomOrNull()?.let { t ->
             while (t.key !in cards && communityShown < matches.size) addPage()
             showDetail(t, true)
             cards[t.key]?.let { card -> gridScroll.post { gridScroll.smoothScrollTo(0, (card.parent as View).top) } }
         }
-    })
-    header.addView(chip("↻", false) {
-        communityStatus = "refreshing..."
-        render()
-        communityStatus = ""
-        loadCommunityCatalog(force = true) { render() }
-    })
-    header.addView(chip("✕", false) {
+    }
+    var refreshing = false
+    lateinit var refresh: IconButton
+    refresh = iconButton(IconButton.Kind.REFRESH, "refresh the list") {
+        if (!refreshing) {
+            refreshing = true
+            refresh.spin(true)
+            loadCommunityCatalog(force = true) { changed ->
+                refreshing = false
+                refresh.spin(false)
+                if (changed) render()
+            }
+        }
+    }
+    iconButton(IconButton.Kind.CLOSE, "close") {
         switchSettingsContent {
             fillStyleSettings()
             setScroll.scrollTo(0, 0)
         }
-    })
+    }
 
     fun sideways(row: LinearLayout) = android.widget.HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false
-        setPadding(0, dp(6), 0, 0)
         addView(row)
     }
-    val body = LinearLayout(this).apply { setPadding(0, dp(6), 0, 0) }
-    body.addView(gridScroll, LinearLayout.LayoutParams(0, -1, 1f))
+    val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    left.addView(sideways(chips))
+    left.addView(status)
+    left.addView(gridScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+    val body = LinearLayout(this).apply { setPadding(0, dp(8), 0, 0) }
+    body.addView(left, LinearLayout.LayoutParams(0, -1, 1f))
     if (wide) {
         body.addView(detailScroll, LinearLayout.LayoutParams(dp(320), -1).apply { marginStart = dp(12) })
     } else {
         detailScroll.visibility = View.GONE
         body.addView(detailScroll, LinearLayout.LayoutParams(0, -1, 1f))
     }
+    val filterRow = sideways(filters).apply { setPadding(0, dp(6), 0, 0) }
     root.addView(header)
-    root.addView(sideways(filters))
-    root.addView(sideways(chips))
-    root.addView(status)
+    root.addView(filterRow)
     root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+    // Like the plugin, the filters share the title row when there is room for the search box beside them.
+    root.post {
+        val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        filters.measure(free, free)
+        if (filters.measuredWidth + dp(520) <= root.width) {
+            root.removeView(filterRow)
+            filterRow.removeView(filters)
+            filterSlot.addView(filters)
+        }
+    }
     // A fixed height, so the grid and the detail pane scroll on their own.
     setBox.addView(root, LinearLayout.LayoutParams(-1, dp(480)))
     setScroll.post {
@@ -217,7 +304,7 @@ internal fun MainActivity.fillCommunityThemes() {
         setScroll.scrollTo(0, 0)
     }
     render()
-    loadCommunityCatalog { render() }
+    loadCommunityCatalog { changed -> if (changed) render() }
 }
 
 private fun MainActivity.chip(label: String, selected: Boolean, onClick: () -> Unit): TextView =
@@ -308,7 +395,7 @@ private fun MainActivity.fillThemeDetail(into: LinearLayout, t: CatalogTheme) {
         button("Uninstall", false) {
             showSorairoConfirmDialog(
                 "Uninstall theme?",
-                "Remove ${t.title} from your installed community themes?",
+                "Remove ${t.title} from your installed marketplace themes?",
                 "Uninstall"
             ) { removeCommunityTheme(t) }
         }
@@ -336,25 +423,31 @@ private fun MainActivity.fillThemeDetail(into: LinearLayout, t: CatalogTheme) {
 }
 
 // Shows the saved list straight away, then refreshes it from themes.omarchy.org when it is stale.
-internal fun MainActivity.loadCommunityCatalog(force: Boolean = false, onChange: () -> Unit) {
+// [onChange] gets false when there is nothing new to draw.
+internal fun MainActivity.loadCommunityCatalog(force: Boolean = false, onChange: (Boolean) -> Unit) {
     if (communityCatalog.isEmpty()) {
         communityStatus = "loading..."
-        onChange()
+        onChange(true)
     }
-    netPool.execute {
+    // Its own thread: on the shared pool it would wait behind every queued screenshot.
+    catalogPool.execute {
         var have = communityCatalog
         if (have.isEmpty()) {
             have = CommunityThemes.cachedCatalog(this)
             if (have.isNotEmpty()) {
                 val saved = CommunityThemes.cachedCollections(this, today())
-                ui { communityCatalog = have; communityCollections = saved; communityStatus = ""; onChange() }
+                ui { communityCatalog = have; communityCollections = saved; communityStatus = ""; onChange(true) }
             }
         }
         if (force || have.isEmpty() || !CommunityThemes.catalogIsFresh(this)) {
             try {
-                val fresh = CommunityThemes.fetchCatalog(this)
-                val sets = CommunityThemes.cachedCollections(this, today())
-                ui { communityCatalog = fresh; communityCollections = sets; communityStatus = ""; onChange() }
+                val latest = CommunityThemes.fetchCatalog(this, reuseSaved = have.isNotEmpty())
+                if (latest == null) {
+                    ui { communityStatus = ""; onChange(false) }
+                } else {
+                    val sets = CommunityThemes.cachedCollections(this, today())
+                    ui { communityCatalog = latest; communityCollections = sets; communityStatus = ""; onChange(true) }
+                }
             } catch (e: Exception) {
                 ui {
                     communityStatus = if (communityCatalog.isEmpty()) {
@@ -362,9 +455,11 @@ internal fun MainActivity.loadCommunityCatalog(force: Boolean = false, onChange:
                     } else {
                         "couldn't refresh, showing the saved list"
                     }
-                    onChange()
+                    onChange(true)
                 }
             }
+        } else {
+            ui { onChange(false) }
         }
     }
 }
@@ -372,7 +467,7 @@ internal fun MainActivity.loadCommunityCatalog(force: Boolean = false, onChange:
 internal fun MainActivity.loadThumb(t: CatalogTheme, img: ImageView) {
     img.tag = t.key
     themeThumbs.get(t.key)?.let { img.setImageBitmap(it); return }
-    netPool.execute {
+    thumbPool.execute {
         val file = CommunityThemes.imageFile(this, t) ?: return@execute
         val bmp = decodeThumb(file) ?: return@execute
         themeThumbs.put(t.key, bmp)
@@ -429,4 +524,23 @@ internal fun MainActivity.removeCommunityTheme(t: CatalogTheme) {
     fillCommunityThemes()
     showOverlay()
     sorairoToast(this, "removed ${t.title}", Toast.LENGTH_SHORT)
+}
+
+/** A drawable named marketplace_logo is used when present; otherwise four swatches in the current colors. */
+private fun MainActivity.marketplaceMark(): View {
+    val id = resources.getIdentifier("marketplace_logo", "drawable", packageName)
+    if (id != 0) return ImageView(this).apply { setImageResource(id); setColorFilter(pal.cAccent) }
+    val colors = intArrayOf(pal.cAccent, pal.cBlue, pal.cGreen, pal.cFg)
+    return object : View(this) {
+        private val paint = android.graphics.Paint()
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            val cell = width / 2f
+            colors.forEachIndexed { i, color ->
+                paint.color = color
+                val x = (i % 2) * cell
+                val y = (i / 2) * cell
+                canvas.drawRect(x + 1, y + 1, x + cell - 1, y + cell - 1, paint)
+            }
+        }
+    }
 }

@@ -193,12 +193,12 @@ internal fun MainActivity.confirmAndRestore(uri: Uri, onDone: () -> Unit) {
         append("created ").append(manifest.optString("created", "unknown date").replace('T', ' ').removeSuffix("Z")).append('\n')
         manifest.optJSONObject("theme")?.optString("name")?.takeIf { it.isNotEmpty() }?.let { append("theme ").append(it).append('\n') }
         append(manifest.optInt("wallpapers", 0)).append(" wallpapers · ")
-        append(manifest.optInt("communityThemes", 0)).append(" community themes")
+        append(manifest.optInt("communityThemes", 0)).append(" marketplace themes")
         if (manifest.optBoolean("fetchLogo", false)) append(" · fetch logo")
     }
     root.addView(txt(11f, p.cFg, details).apply { setPadding(0, dp(8), 0, dp(6)) })
     root.addView(txt(10f, p.cDim,
-        "This replaces your current settings, wallpapers and community themes. If anything goes wrong, your current setup is put back."))
+        "This replaces your current settings, wallpapers and marketplace themes. If anything goes wrong, your current setup is put back."))
     val row = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.END

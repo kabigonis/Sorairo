@@ -16,19 +16,19 @@ internal object SuggestionsText {
     const val EXPLAIN = "average color difference (CIELAB \u0394E) from this wallpaper's normal colors: " +
         "0 = identical, smaller = closer. not a percentage."
 
-    /** One line about the scan, or "" when there is nothing to say. [catalogFailed]: the community theme list couldn't be loaded at all. */
+    /** One line about the scan, or "" when there is nothing to say. [catalogFailed]: the marketplace theme list couldn't be loaded at all. */
     fun status(progress: ScanProgress?, catalogFailed: Boolean): String {
-        if (catalogFailed) return "couldn't load the community theme list (offline?). showing built-in and installed themes only."
+        if (catalogFailed) return "couldn't load the marketplace theme list (offline?). showing built-in and installed themes only."
         val p = progress ?: return ""
         val missing = p.total - p.done
         return when (p.state) {
             ScanState.RUNNING -> "scanning themes ${p.done}/${p.total}"
             ScanState.DONE ->
-                if (missing <= 0) "checked all ${p.total} community themes."
-                else "checked ${p.done}/${p.total} community themes; $missing couldn't be reached."
-            ScanState.OFFLINE -> "offline. using ${p.usable} saved community themes; $missing of ${p.total} not checked yet."
+                if (missing <= 0) "checked all ${p.total} marketplace themes."
+                else "checked ${p.done}/${p.total} marketplace themes; $missing couldn't be reached."
+            ScanState.OFFLINE -> "offline. using ${p.usable} saved marketplace themes; $missing of ${p.total} not checked yet."
             ScanState.RATE_LIMITED ->
-                "paused: GitHub asked us to slow down. using ${p.usable} saved community themes; $missing of ${p.total} not checked yet."
+                "paused: GitHub asked us to slow down. using ${p.usable} saved marketplace themes; $missing of ${p.total} not checked yet."
             ScanState.IDLE, ScanState.CANCELLED -> ""
         }
     }

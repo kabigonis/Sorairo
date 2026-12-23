@@ -133,7 +133,7 @@ private fun MainActivity.startSuggestionScan() {
     netPool.execute {
         var catalog = communityCatalog
         if (catalog.isEmpty()) catalog = CommunityThemes.cachedCatalog(this)
-        if (catalog.isEmpty()) catalog = runCatching { CommunityThemes.fetchCatalog(this) }.getOrDefault(emptyList())
+        if (catalog.isEmpty()) catalog = runCatching { CommunityThemes.fetchCatalog(this) }.getOrNull().orEmpty()
         ui {
             s.catalogLoading = false
             if (catalog.isEmpty()) {

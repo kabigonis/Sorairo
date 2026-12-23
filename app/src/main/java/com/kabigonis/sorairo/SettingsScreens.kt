@@ -203,7 +203,7 @@ internal fun MainActivity.fillConfigTransfer() {
         exportConfigFile.launch("sorairo-config.json")
     }
     setBox.addView(txt(11f, p.cDim,
-        "The full backup includes settings, themes, layout, pinned and hidden apps, your wallpaper library (images, GIFs, videos), community themes and your fetch logo image or GIF. Importing it replaces your current setup; if the file is damaged, nothing changes. Old .json files import settings only. App installs, permissions and the ADB grant are not included."
+        "The full backup includes settings, themes, layout, pinned and hidden apps, your wallpaper library (images, GIFs, videos), marketplace themes and your fetch logo image or GIF. Importing it replaces your current setup; if the file is damaged, nothing changes. Old .json files import settings only. App installs, permissions and the ADB grant are not included."
     ).apply { setPadding(0, dp(8), 0, 0) })
 }
 
@@ -545,7 +545,7 @@ internal fun MainActivity.fillStyleSettings() {
         }
     }
     row("theme", pal.name) { showThemePicker() }
-    row("community themes", "browse ›") {
+    row("theme marketplace", "browse ›") {
         communityFilter = CatalogFilter()
         switchSettingsContent {
             fillCommunityThemes()

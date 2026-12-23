@@ -88,15 +88,45 @@ object CommunityThemes {
         return f.isFile && System.currentTimeMillis() - f.lastModified() < CATALOG_FRESH_MS
     }
 
-    /** Downloads the catalog and parses it. Blocking: call from a background thread. */
-    fun fetchCatalog(context: Context): List<CatalogTheme> {
-        val bytes = httpGet(CATALOG, MAX_CATALOG_BYTES) ?: throw IOException("theme catalog not found")
-        val json = String(bytes, Charsets.UTF_8)
-        val parsed = parseCatalog(json)
-        // An unreadable or empty catalog keeps the old copy.
-        if (parsed.isEmpty()) throw IOException("theme catalog format not recognised")
-        writeAtomically(catalogFile(context), bytes)
-        return parsed
+    /**
+     * Downloads and parses the catalog. With [reuseSaved], sends the saved copy's ETag and returns
+     * null when the server says nothing changed, which skips the download. Blocking.
+     */
+    fun fetchCatalog(context: Context, reuseSaved: Boolean = false): List<CatalogTheme>? {
+        val file = catalogFile(context)
+        val tagFile = File(file.path + ".etag")
+        val c = URL(CATALOG).openConnection() as HttpURLConnection
+        c.connectTimeout = 10_000
+        c.readTimeout = 20_000
+        c.setRequestProperty("User-Agent", USER_AGENT)
+        if (reuseSaved && file.isFile && tagFile.isFile) c.setRequestProperty("If-None-Match", tagFile.readText())
+        try {
+            val code = c.responseCode
+            if (code == 304) {
+                file.setLastModified(System.currentTimeMillis())
+                return null
+            }
+            if (code != 200) throw IOException("HTTP $code")
+            val out = ByteArrayOutputStream()
+            c.inputStream.use { input ->
+                val buf = ByteArray(32 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    if (out.size() + n > MAX_CATALOG_BYTES) throw IOException("file too large")
+                    out.write(buf, 0, n)
+                }
+            }
+            val bytes = out.toByteArray()
+            val parsed = parseCatalog(String(bytes, Charsets.UTF_8))
+            // An unreadable or empty catalog keeps the old copy.
+            if (parsed.isEmpty()) throw IOException("theme catalog format not recognised")
+            writeAtomically(file, bytes)
+            c.getHeaderField("ETag")?.let { tagFile.writeText(it) } ?: tagFile.delete()
+            return parsed
+        } finally {
+            c.disconnect()
+        }
     }
 
     /** One bad entry is skipped, never the whole list. */

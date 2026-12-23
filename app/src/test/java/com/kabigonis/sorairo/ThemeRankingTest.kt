@@ -145,7 +145,7 @@ class ThemeRankingTest {
         val tokyo = catalog("Acme", "Tokyo")
         val installed = SuggestionCandidate(SuggestionSource.INSTALLED, "Tokyo", base, 3, tokyo)
         val notInstalled = SuggestionCandidate(SuggestionSource.COMMUNITY, "Tokyo", base, null, tokyo)
-        assertEquals("the same community theme has one key whether or not it is installed", installed.key, notInstalled.key)
+        assertEquals("the same marketplace theme has one key whether or not it is installed", installed.key, notInstalled.key)
         assertEquals("community:acme/tokyo", notInstalled.key)
         assertEquals("builtin:gruvbox", SuggestionCandidate(SuggestionSource.BUILT_IN, "Gruvbox", base, 0, null).key)
         assertEquals("installed:old one", SuggestionCandidate(SuggestionSource.INSTALLED, "Old One", base, 4, null).key)
