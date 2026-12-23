@@ -97,3 +97,9 @@ Wallhaven images remain the property of their respective uploaders. Sorairo down
 ## Community themes
 
 The browser reads the theme list and screenshots from the marketplace catalog (https://cdn.themes.omarchy.org) when opened, and downloads only a theme's palette file (`colors.toml`, or `alacritty.toml` for older themes) from its GitHub repo when the user taps install. Nothing is bundled and nothing from a theme is executed. Themes and screenshots belong to their authors. The approach follows Omalauncher (see above).
+
+## Omarchy Theme Marketplace (plugin)
+
+https://github.com/tahayvr/omarchy-theme-marketplace-plugin by tahayvr, Apache License 2.0 (full text in `LICENSES/Apache-2.0.txt`).
+
+The community theme browser's layout (`CommunityThemesUi.kt`) and its filtering and collections (`CatalogQuery.kt`) are derived from it. Changes: rewritten from QML/JavaScript to Kotlin, adapted to Android and Sorairo's palette and installer, and some features left out. No plugin images are bundled.

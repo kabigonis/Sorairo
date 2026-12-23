@@ -75,7 +75,7 @@ class ThemeSuggestionsTextTest {
     fun offlineSaysWhatIsUsedAndWhatIsMissing() {
         val text = SuggestionsText.status(progress(ScanState.OFFLINE, done = 87), false)
         assertTrue(text, text.startsWith("offline"))
-        assertTrue(text, text.contains("87 saved community themes"))
+        assertTrue(text, text.contains("87 saved marketplace themes"))
         assertTrue(text, text.contains("407 of 494 not checked yet"))
     }
 
@@ -88,7 +88,7 @@ class ThemeSuggestionsTextTest {
 
     @Test
     fun aFinishedScanAndAnIncompleteOneAreToldApart() {
-        assertEquals("checked all 494 community themes.", SuggestionsText.status(progress(ScanState.DONE, done = 494), false))
+        assertEquals("checked all 494 marketplace themes.", SuggestionsText.status(progress(ScanState.DONE, done = 494), false))
         val partial = SuggestionsText.status(progress(ScanState.DONE, done = 490), false)
         assertTrue(partial, partial.contains("490/494") && partial.contains("4 couldn't be reached"))
     }

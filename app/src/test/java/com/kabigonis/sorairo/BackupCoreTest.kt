@@ -218,7 +218,7 @@ class BackupCoreTest {
 
     @Test
     fun themeIsFoundByNameWhenItsPositionHasShifted() {
-        // The backup says "Beta" was number 6, but here the community themes are in another order.
+        // The backup says "Beta" was number 6, but here the marketplace themes are in another order.
         val shifted = listOf("Tokyo Night", "Catppuccin", "Gruvbox", "Nord", "Dracula", "Beta", "Alpha")
         assertEquals(5, resolveThemeIndex(shifted, 5, 6, "Beta").index)
         assertNull(resolveThemeIndex(shifted, 5, 6, "Beta").note)

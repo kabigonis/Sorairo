@@ -14,7 +14,22 @@ class CatalogTheme(
     val owner: String,
     val repo: String,
     /** Its screenshot on the marketplace CDN. */
-    val imageUrl: String
+    val imageUrl: String,
+    val slug: String = "",
+    val author: String = "",
+    val description: String = "",
+    val license: String = "",
+    val mode: String = "",
+    val hue: String = "",
+    val tags: List<String> = emptyList(),
+    val stars: Int = 0,
+    val addedAt: String = "",
+    val featured: Boolean = false,
+    /** Hex colors, accent first. */
+    val palette: List<String> = emptyList(),
+    val wallpapers: Int = 0,
+    val wallpaperBytes: Long = 0,
+    val hasVideo: Boolean = false
 ) {
     /** "owner/repo", lowercase, for comparing. */
     val key: String get() = "$owner/$repo".lowercase()
@@ -41,10 +56,10 @@ class CatalogTheme(
  */
 object CommunityThemes {
     private const val CDN = "https://cdn.themes.omarchy.org"
-    const val CATALOG = "$CDN/v1/catalog.min.json"
+    const val CATALOG = "$CDN/v1/catalog.json"
     private const val USER_AGENT = "Sorairo (Android launcher)"
     private const val CATALOG_FRESH_MS = 6L * 60L * 60L * 1000L
-    private const val MAX_CATALOG_BYTES = 8 * 1024 * 1024
+    private const val MAX_CATALOG_BYTES = 32 * 1024 * 1024
     private const val MAX_IMAGE_BYTES = 3 * 1024 * 1024
     private const val MAX_THEME_FILE_BYTES = 256 * 1024
 
@@ -52,9 +67,16 @@ object CommunityThemes {
     private val SAFE_FILE = Regex("^[A-Za-z0-9_-][A-Za-z0-9._-]*$")
     private val SAFE_ID = Regex("^[a-z0-9][a-z0-9._-]*$")
 
+    private val HEX = Regex("^#[0-9a-fA-F]{6}$")
+    private val PALETTE_KEYS = listOf("accent", "background", "foreground", "red", "yellow", "green", "cyan", "blue", "magenta")
+
+    /** The curators' collections from the last saved catalog. */
+    fun cachedCollections(context: Context, today: String): List<ThemeCollection> =
+        runCatching { parseCollections(catalogFile(context).readText(), today) }.getOrDefault(emptyList())
+
     // ---------------------------------------------------------------- catalog
 
-    private fun catalogFile(context: Context) = File(context.cacheDir, "theme-catalog.json")
+    private fun catalogFile(context: Context) = File(context.cacheDir, "theme-catalog-full.json")
     private fun imageDir(context: Context) = File(context.cacheDir, "theme-catalog")
 
     /** The last list that parsed, or empty. Safe to call off the main thread. */
@@ -66,15 +88,45 @@ object CommunityThemes {
         return f.isFile && System.currentTimeMillis() - f.lastModified() < CATALOG_FRESH_MS
     }
 
-    /** Downloads the catalog and parses it. Blocking: call from a background thread. */
-    fun fetchCatalog(context: Context): List<CatalogTheme> {
-        val bytes = httpGet(CATALOG, MAX_CATALOG_BYTES) ?: throw IOException("theme catalog not found")
-        val json = String(bytes, Charsets.UTF_8)
-        val parsed = parseCatalog(json)
-        // An unreadable or empty catalog keeps the old copy.
-        if (parsed.isEmpty()) throw IOException("theme catalog format not recognised")
-        writeAtomically(catalogFile(context), bytes)
-        return parsed
+    /**
+     * Downloads and parses the catalog. With [reuseSaved], sends the saved copy's ETag and returns
+     * null when the server says nothing changed, which skips the download. Blocking.
+     */
+    fun fetchCatalog(context: Context, reuseSaved: Boolean = false): List<CatalogTheme>? {
+        val file = catalogFile(context)
+        val tagFile = File(file.path + ".etag")
+        val c = URL(CATALOG).openConnection() as HttpURLConnection
+        c.connectTimeout = 10_000
+        c.readTimeout = 20_000
+        c.setRequestProperty("User-Agent", USER_AGENT)
+        if (reuseSaved && file.isFile && tagFile.isFile) c.setRequestProperty("If-None-Match", tagFile.readText())
+        try {
+            val code = c.responseCode
+            if (code == 304) {
+                file.setLastModified(System.currentTimeMillis())
+                return null
+            }
+            if (code != 200) throw IOException("HTTP $code")
+            val out = ByteArrayOutputStream()
+            c.inputStream.use { input ->
+                val buf = ByteArray(32 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    if (out.size() + n > MAX_CATALOG_BYTES) throw IOException("file too large")
+                    out.write(buf, 0, n)
+                }
+            }
+            val bytes = out.toByteArray()
+            val parsed = parseCatalog(String(bytes, Charsets.UTF_8))
+            // An unreadable or empty catalog keeps the old copy.
+            if (parsed.isEmpty()) throw IOException("theme catalog format not recognised")
+            writeAtomically(file, bytes)
+            c.getHeaderField("ETag")?.let { tagFile.writeText(it) } ?: tagFile.delete()
+            return parsed
+        } finally {
+            c.disconnect()
+        }
     }
 
     /** One bad entry is skipped, never the whole list. */
@@ -84,13 +136,33 @@ object CommunityThemes {
             val item = themes.optJSONObject(i) ?: return@mapNotNull null
             val (owner, repo) = parseRepoUrl(item.optString("repo")) ?: return@mapNotNull null
             val title = item.optString("name").trim().ifEmpty { item.optString("slug").ifEmpty { repo } }
-            val thumb = item.optString("thumb").ifEmpty {
+            val thumb = item.optJSONObject("preview")?.optString("thumb").orEmpty().ifEmpty { item.optString("thumb") }.ifEmpty {
                 val slug = item.optString("slug")
                 val commit = item.optString("commit")
                 if (slug.isEmpty() || commit.isEmpty()) "" else "$CDN/v1/previews/$slug/$commit/480.webp"
             }
             // A theme without a usable screenshot is still listed.
-            CatalogTheme(title, owner, repo, thumb.takeIf { it.startsWith("$CDN/") }.orEmpty())
+            val colors = item.optJSONObject("colors")
+            val backgrounds = item.optJSONObject("backgrounds")
+            val tags = item.optJSONArray("tags")
+            fun text(key: String) = if (item.isNull(key)) "" else item.optString(key)
+            CatalogTheme(
+                title, owner, repo, thumb.takeIf { it.startsWith("$CDN/") }.orEmpty(),
+                slug = text("slug"),
+                author = item.optJSONObject("author")?.optString("login") ?: text("author"),
+                description = text("description"),
+                license = text("license"),
+                mode = text("mode"),
+                hue = text("hue"),
+                tags = (0 until (tags?.length() ?: 0)).map { tags!!.optString(it) },
+                stars = item.optInt("stars"),
+                addedAt = text("added_at"),
+                featured = item.optBoolean("featured"),
+                palette = PALETTE_KEYS.mapNotNull { colors?.optString(it)?.takeIf(HEX::matches) },
+                wallpapers = backgrounds?.optInt("count") ?: 0,
+                wallpaperBytes = backgrounds?.optLong("total_bytes") ?: 0L,
+                hasVideo = backgrounds?.optBoolean("has_video") == true
+            )
         }.distinctBy { it.key }
     }
 
@@ -117,6 +189,20 @@ object CommunityThemes {
         }
         file
     }.getOrNull()
+
+    private const val MAX_CACHE_BYTES = 30L * 1024 * 1024
+
+    /** Keeps saved screenshots under the limit, dropping the oldest, and removes catalogs older builds saved. */
+    fun trimCache(context: Context) {
+        listOf("theme-catalog.html", "theme-catalog.json").forEach {
+            File(catalogFile(context).parentFile, it).delete()
+        }
+        var total = 0L
+        imageDir(context).listFiles()?.sortedByDescending { it.lastModified() }?.forEach {
+            total += it.length()
+            if (total > MAX_CACHE_BYTES) it.delete()
+        }
+    }
 
     // ---------------------------------------------------------------- install
 

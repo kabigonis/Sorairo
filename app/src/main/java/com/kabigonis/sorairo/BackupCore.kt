@@ -173,7 +173,7 @@ internal fun resolveThemeIndex(
     if (wantedIndex !in names.indices) return ThemeResolution(0, "saved theme number doesn't exist, using the default theme")
     val communityCount = names.size - builtInCount
     if (wantedIndex >= builtInCount && communityCount >= 2) {
-        return ThemeResolution(wantedIndex, "this backup is from an older version that can't confirm which community theme was selected, check the theme")
+        return ThemeResolution(wantedIndex, "this backup is from an older version that can't confirm which marketplace theme was selected, check the theme")
     }
     return ThemeResolution(wantedIndex, null)
 }
