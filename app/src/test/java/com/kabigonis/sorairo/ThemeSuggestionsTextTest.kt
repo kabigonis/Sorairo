@@ -36,8 +36,14 @@ class ThemeSuggestionsTextTest {
         assertEquals("distance 0.0", SuggestionsText.distance(0.04))
         assertEquals("distance 100.0", SuggestionsText.distance(99.96))
         assertFalse(SuggestionsText.distance(12.34).contains("%"))
-        assertTrue(SuggestionsText.EXPLAIN.contains("0 means identical"))
+        assertTrue(SuggestionsText.EXPLAIN.contains("0 = identical"))
+        assertTrue(SuggestionsText.EXPLAIN.contains("smaller = closer"))
         assertTrue(SuggestionsText.EXPLAIN.contains("not a percentage"))
+    }
+
+    @Test
+    fun theExplanationStaysShortEnoughForOneLineOnATablet() {
+        assertTrue("explanation is ${SuggestionsText.EXPLAIN.length} chars", SuggestionsText.EXPLAIN.length <= 130)
     }
 
     @Test
@@ -138,7 +144,31 @@ class ThemeSuggestionsTextTest {
     fun eachCardSaysWhereTheThemeComesFrom() {
         assertEquals("built-in", SuggestionsText.sourceLabel(candidate(SuggestionSource.BUILT_IN), false))
         assertEquals("installed", SuggestionsText.sourceLabel(candidate(SuggestionSource.INSTALLED), false))
-        assertEquals("community theme, not installed", SuggestionsText.sourceLabel(candidate(SuggestionSource.COMMUNITY), false))
+        assertEquals("community", SuggestionsText.sourceLabel(candidate(SuggestionSource.COMMUNITY), false))
+    }
+
+    // ---------------------------------------------------------------- layout
+
+    @Test
+    fun threeCardsSitSideBySideOnlyWhenTheSectionIsWideEnough() {
+        assertEquals(1, SuggestionsLayout.columns(0f))
+        assertEquals(1, SuggestionsLayout.columns(-5f))
+        assertEquals(1, SuggestionsLayout.columns(360f))
+        assertEquals(1, SuggestionsLayout.columns(779.9f))
+        assertEquals(3, SuggestionsLayout.columns(780f))
+        assertEquals(3, SuggestionsLayout.columns(1200f))
+    }
+
+    @Test
+    fun aWidthHoveringAtTheLimitDoesNotFlipTheLayoutBackAndForth() {
+        // Stacked now: needs the full 780 to go side by side.
+        assertEquals(1, SuggestionsLayout.columns(760f, current = 1))
+        assertEquals(3, SuggestionsLayout.columns(780f, current = 1))
+        // Side by side now: stays that way down to 740, stacks below.
+        assertEquals(3, SuggestionsLayout.columns(770f, current = 3))
+        assertEquals(3, SuggestionsLayout.columns(740f, current = 3))
+        assertEquals(1, SuggestionsLayout.columns(739.9f, current = 3))
+        assertEquals(1, SuggestionsLayout.columns(300f, current = 3))
     }
 
     // ---------------------------------------------------------------- the target

@@ -144,9 +144,6 @@ internal fun MainActivity.buildThemeMatchSection(): View {
         addView(strip)
     })
 
-    // The closest themes to this wallpaper's normal colors, with a button each (see ThemeSuggestionsUi.kt).
-    section.addView(buildSuggestionsSection(entry))
-
     // Mode (23, grouped) and dark/light.
     fun chip(label: String, active: Boolean, action: () -> Unit): TextView =
         txt(11f, if (active) p.cAccent else p.cDim, if (active) "[ $label ]" else label).apply {
@@ -181,7 +178,7 @@ internal fun MainActivity.buildThemeMatchSection(): View {
         val message = if (matchBusy || key != matchResultKey) "reading colors..."
         else ThemeMatchState.error ?: "couldn't read this wallpaper"
         section.addView(txt(11f, p.cDim, message).apply { setPadding(dp(2), dp(12), 0, dp(12)) })
-        addSavedMatches(section)
+        addSuggestionsAndSaved(section, entry)
         return section
     }
     val preview = OmarchyThemes.fromColorsToml("preview", result.toml)
@@ -189,7 +186,7 @@ internal fun MainActivity.buildThemeMatchSection(): View {
         section.addView(txt(11f, p.cDim, "couldn't build a theme from this wallpaper").apply {
             setPadding(dp(2), dp(12), 0, dp(12))
         })
-        addSavedMatches(section)
+        addSuggestionsAndSaved(section, entry)
         return section
     }
 
@@ -249,8 +246,17 @@ internal fun MainActivity.buildThemeMatchSection(): View {
         })
     }
     section.addView(actions)
-    addSavedMatches(section)
+    addSuggestionsAndSaved(section, entry)
     return section
+}
+
+/**
+ * Under the main feature (the generated theme, its preview and its apply button): the suggested existing themes
+ * (ThemeSuggestionsUi.kt), then the saved matches. Suggestions are a second option, so they come after, not before.
+ */
+private fun MainActivity.addSuggestionsAndSaved(section: LinearLayout, entry: WallpaperEntry) {
+    section.addView(buildSuggestionsSection(entry))
+    addSavedMatches(section)
 }
 
 /** The themes made so far, to use again or remove. */

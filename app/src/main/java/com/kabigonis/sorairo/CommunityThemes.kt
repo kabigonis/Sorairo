@@ -1,18 +1,19 @@
 package com.kabigonis.sorairo
 
 import android.content.Context
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** A theme listed on omarchy.org/themes. */
+/** A theme listed on themes.omarchy.org. */
 class CatalogTheme(
     val title: String,
     val owner: String,
     val repo: String,
-    /** Its screenshot on omarchy.org. */
+    /** Its screenshot on the marketplace CDN. */
     val imageUrl: String
 ) {
     /** "owner/repo", lowercase, for comparing. */
@@ -26,24 +27,24 @@ class CatalogTheme(
 }
 
 /**
- * Community Omarchy themes: the list on omarchy.org/themes and one-tap installs
+ * Community Omarchy themes: the list on themes.omarchy.org and one-tap installs
  * from each theme's GitHub repo.
  *
  * Only the palette is fetched (colors.toml, or alacritty.toml for older themes),
  * a few kilobytes, never the whole repo. Nothing from a theme is ever run; the
  * text is parsed for hex colors and the rest is ignored.
  *
- * The approach (the site has no feed, so its page is read; older themes fall back
- * to alacritty.toml) follows Omalauncher, MIT, Copyright (c) 2026 Simon Schubert
+ * The list is the marketplace's JSON catalog, so a redesign of the website doesn't affect it.
+ * The alacritty.toml fallback for older themes follows Omalauncher, MIT, Copyright (c) 2026 Simon Schubert
  * and contributors. See THIRD_PARTY.md. Themes and screenshots belong to their
  * authors; screenshots are cached on the device for browsing, never bundled.
  */
 object CommunityThemes {
-    const val PAGE = "https://omarchy.org/themes/"
-    private const val SITE = "https://omarchy.org"
+    private const val CDN = "https://cdn.themes.omarchy.org"
+    const val CATALOG = "$CDN/v1/catalog.min.json"
     private const val USER_AGENT = "Sorairo (Android launcher)"
     private const val CATALOG_FRESH_MS = 6L * 60L * 60L * 1000L
-    private const val MAX_PAGE_BYTES = 4 * 1024 * 1024
+    private const val MAX_CATALOG_BYTES = 8 * 1024 * 1024
     private const val MAX_IMAGE_BYTES = 3 * 1024 * 1024
     private const val MAX_THEME_FILE_BYTES = 256 * 1024
 
@@ -51,14 +52,9 @@ object CommunityThemes {
     private val SAFE_FILE = Regex("^[A-Za-z0-9_-][A-Za-z0-9._-]*$")
     private val SAFE_ID = Regex("^[a-z0-9][a-z0-9._-]*$")
 
-    /** `<li><a href="repo"><img src="/assets/themes/x.webp" .../><span ...>Title</span></a></li>` */
-    private val ENTRY = Regex(
-        """<li><a href="(https://github\.com/[^"]+)"[^>]*><img src="([^"]+)"[^>]*/?><span[^>]*>([^<]+)</span></a></li>"""
-    )
-
     // ---------------------------------------------------------------- catalog
 
-    private fun catalogFile(context: Context) = File(context.cacheDir, "theme-catalog.html")
+    private fun catalogFile(context: Context) = File(context.cacheDir, "theme-catalog.json")
     private fun imageDir(context: Context) = File(context.cacheDir, "theme-catalog")
 
     /** The last list that parsed, or empty. Safe to call off the main thread. */
@@ -70,24 +66,33 @@ object CommunityThemes {
         return f.isFile && System.currentTimeMillis() - f.lastModified() < CATALOG_FRESH_MS
     }
 
-    /** Downloads the page and parses it. Blocking: call from a background thread. */
+    /** Downloads the catalog and parses it. Blocking: call from a background thread. */
     fun fetchCatalog(context: Context): List<CatalogTheme> {
-        val bytes = httpGet(PAGE, MAX_PAGE_BYTES) ?: throw IOException("omarchy.org/themes not found")
-        val html = String(bytes, Charsets.UTF_8)
-        val parsed = parseCatalog(html)
-        // A redesign of the page would parse to nothing: keep the old copy and say so.
-        if (parsed.isEmpty()) throw IOException("omarchy.org changed its themes page")
-        writeAtomically(catalogFile(context), html.toByteArray(Charsets.UTF_8))
+        val bytes = httpGet(CATALOG, MAX_CATALOG_BYTES) ?: throw IOException("theme catalog not found")
+        val json = String(bytes, Charsets.UTF_8)
+        val parsed = parseCatalog(json)
+        // An unreadable or empty catalog keeps the old copy.
+        if (parsed.isEmpty()) throw IOException("theme catalog format not recognised")
+        writeAtomically(catalogFile(context), bytes)
         return parsed
     }
 
-    internal fun parseCatalog(html: String): List<CatalogTheme> =
-        ENTRY.findAll(html).mapNotNull { m ->
-            val (href, src, title) = m.destructured
-            val (owner, repo) = parseRepoUrl(href) ?: return@mapNotNull null
-            if (!src.startsWith("/") || src.startsWith("//")) return@mapNotNull null
-            CatalogTheme(unescape(title.trim()), owner, repo, SITE + src)
-        }.distinctBy { it.key }.toList()
+    /** One bad entry is skipped, never the whole list. */
+    internal fun parseCatalog(json: String): List<CatalogTheme> {
+        val themes = runCatching { JSONObject(json).getJSONArray("themes") }.getOrNull() ?: return emptyList()
+        return (0 until themes.length()).mapNotNull { i ->
+            val item = themes.optJSONObject(i) ?: return@mapNotNull null
+            val (owner, repo) = parseRepoUrl(item.optString("repo")) ?: return@mapNotNull null
+            val title = item.optString("name").trim().ifEmpty { item.optString("slug").ifEmpty { repo } }
+            val thumb = item.optString("thumb").ifEmpty {
+                val slug = item.optString("slug")
+                val commit = item.optString("commit")
+                if (slug.isEmpty() || commit.isEmpty()) "" else "$CDN/v1/previews/$slug/$commit/480.webp"
+            }
+            // A theme without a usable screenshot is still listed.
+            CatalogTheme(title, owner, repo, thumb.takeIf { it.startsWith("$CDN/") }.orEmpty())
+        }.distinctBy { it.key }
+    }
 
     /** "https://github.com/owner/repo[.git][/]" -> owner to repo, else null. */
     internal fun parseRepoUrl(input: String): Pair<String, String>? {
@@ -99,15 +104,12 @@ object CommunityThemes {
         return parts[0] to parts[1]
     }
 
-    private fun unescape(s: String) = s
-        .replace("&#39;", "'").replace("&#x27;", "'").replace("&quot;", "\"")
-        .replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
-
     /** The theme's screenshot, downloaded once. Blocking. Null when it can't be had. */
     fun imageFile(context: Context, theme: CatalogTheme): File? = runCatching {
-        val name = theme.imageUrl.substringAfterLast('/')
+        // Every preview is called 480.webp, so the whole path names the cached copy.
+        val name = theme.imageUrl.removePrefix("$CDN/").replace(Regex("[^A-Za-z0-9._-]"), "-")
         check(SAFE_FILE.matches(name)) { "odd image name" }
-        check(theme.imageUrl.startsWith("$SITE/")) { "image not on omarchy.org" }
+        check(theme.imageUrl.startsWith("$CDN/")) { "image not on the theme CDN" }
         val file = File(imageDir(context), name)
         if (!file.isFile) {
             val bytes = httpGet(theme.imageUrl, MAX_IMAGE_BYTES) ?: error("no image")

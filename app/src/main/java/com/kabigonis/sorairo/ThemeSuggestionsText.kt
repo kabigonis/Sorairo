@@ -12,9 +12,9 @@ internal object SuggestionsText {
     /** Shown under the mode picker. */
     const val HINT = "normal stays within the wallpaper's colors; other modes may add colors it doesn't have."
 
-    /** What the number on a card is. It is a distance, never a percentage (see ThemeRanking.distance). */
-    const val EXPLAIN = "closest to this wallpaper's normal colors. distance is the average color difference " +
-        "(CIELAB \u0394E): 0 means identical, smaller is closer. It is not a percentage."
+    /** What the number on a card is, in one line. It is a distance, never a percentage (see ThemeRanking.distance). */
+    const val EXPLAIN = "average color difference (CIELAB \u0394E) from this wallpaper's normal colors: " +
+        "0 = identical, smaller = closer. not a percentage."
 
     /** One line about the scan, or "" when there is nothing to say. [catalogFailed]: the community theme list couldn't be loaded at all. */
     fun status(progress: ScanProgress?, catalogFailed: Boolean): String {
@@ -59,7 +59,7 @@ internal object SuggestionsText {
         active -> "active now"
         candidate.source == SuggestionSource.BUILT_IN -> "built-in"
         candidate.source == SuggestionSource.INSTALLED -> "installed"
-        else -> "community theme, not installed"
+        else -> "community" // not installed: the button says "install & apply"
     }
 
     fun distance(value: Double): String = "distance " + String.format(Locale.US, "%.1f", value)
@@ -80,5 +80,21 @@ internal object SuggestionTarget {
         val palette = OmarchyThemes.fromColorsToml("suggestion-target", toml)
             ?: throw IllegalStateException("the normal-mode theme didn't parse")
         return palette.ansiColors.map { Contrast.parse(it) }
+    }
+}
+
+/** How the three cards are arranged, decided from the width the section really has (not the screen's). */
+internal object SuggestionsLayout {
+    /** At least this wide (dp): the three cards sit side by side, each about a third. Narrower: they stack. */
+    const val WIDE_DP = 780f
+
+    /** Once side by side, they only stack again below this, so a width hovering at the limit can't make the layout flip back and forth. */
+    const val STACK_BELOW_DP = 740f
+
+    /** [current] is the arrangement now (1 or 3). */
+    fun columns(widthDp: Float, current: Int = 1): Int = when {
+        widthDp >= WIDE_DP -> 3
+        current >= 3 && widthDp >= STACK_BELOW_DP -> 3
+        else -> 1
     }
 }

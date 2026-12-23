@@ -28,6 +28,9 @@ internal object ThemeSuggestionsState {
     @Volatile var targetFailedKey: String? = null
 
     @Volatile var ranked: List<Suggestion> = emptyList()
+
+    /** 3 when the section is wide enough for the cards to sit side by side, else 1. Kept between rebuilds. */
+    @Volatile var columns = 1
     @Volatile var lastRerankAt = 0L
     val rerankSeq = AtomicInteger()
 
@@ -54,6 +57,18 @@ internal fun MainActivity.buildSuggestionsSection(entry: WallpaperEntry): View {
         setPadding(0, dp(8), 0, dp(10))
     }
     ThemeSuggestionsState.container = box
+    // Arrange the cards by the width this section actually gets (the panel can be narrower than the screen).
+    box.addOnLayoutChangeListener { v, left, _, right, _, oldLeft, _, oldRight, _ ->
+        if (right - left != oldRight - oldLeft) {
+            val wanted = SuggestionsLayout.columns(
+                (right - left) / resources.displayMetrics.density, ThemeSuggestionsState.columns
+            )
+            if (wanted != ThemeSuggestionsState.columns) {
+                ThemeSuggestionsState.columns = wanted
+                v.post { refreshSuggestions() }
+            }
+        }
+    }
     ensureSuggestionTarget(entry)
     ensureSuggestionScan()
     fillSuggestions(box)
@@ -215,68 +230,98 @@ private fun MainActivity.fillSuggestions(box: LinearLayout) {
             box.addView(txt(12f, p.cFg, "reading this wallpaper's colors..."))
         ranked.isEmpty() ->
             box.addView(txt(12f, p.cFg, "no themes to compare yet."))
-        else -> ranked.forEach { box.addView(suggestionCard(it)) }
+        else -> {
+            val wide = s.columns >= 3
+            val row = LinearLayout(this).apply {
+                orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                if (wide) weightSum = 3f
+            }
+            ranked.forEachIndexed { i, suggestion ->
+                val last = i == ranked.size - 1
+                val lp = if (wide) {
+                    LinearLayout.LayoutParams(0, -2, 1f).apply { if (!last) rightMargin = dp(8) }
+                } else {
+                    LinearLayout.LayoutParams(-1, -2).apply { if (!last) bottomMargin = dp(6) }
+                }
+                row.addView(suggestionCard(suggestion, stacked = !wide), lp)
+            }
+            box.addView(row)
+        }
     }
 }
 
-private fun MainActivity.suggestionCard(suggestion: Suggestion): View {
+/**
+ * One card. [stacked] (cards one under another, each with plenty of width): two rows, name | source | distance, then the
+ * swatches and the button. Side by side (narrower cells): three rows, so nothing is squeezed.
+ */
+private fun MainActivity.suggestionCard(suggestion: Suggestion, stacked: Boolean): View {
     val p = pal
     val c = suggestion.candidate
     val active = c.themeIndex != null && c.themeIndex == prefs.getInt("theme", 0)
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = box(p.cBg, p.cDim)
-        setPadding(dp(12), dp(10), dp(12), dp(10))
+        setPadding(dp(10), dp(6), dp(10), dp(6))
     }
-    val top = LinearLayout(this).apply {
+    fun row() = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
-    top.addView(txt(14f, p.cFg, c.name).apply {
+    val name = txt(14f, p.cFg, c.name).apply {
         isSingleLine = true
         ellipsize = android.text.TextUtils.TruncateAt.END
-    }, LinearLayout.LayoutParams(0, -2, 1f))
-    top.addView(txt(13f, p.cFg, SuggestionsText.distance(suggestion.distance)))
-    card.addView(top)
-
-    val strip = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        setPadding(0, dp(6), 0, dp(6))
     }
+    val distance = txt(13f, p.cFg, SuggestionsText.distance(suggestion.distance))
+    val source = txt(12f, p.cFg, SuggestionsText.sourceLabel(c, active))
+    val strip = row()
     c.colors.take(8).forEach { color ->
-        strip.addView(View(this).apply { setBackgroundColor(color) }, LinearLayout.LayoutParams(0, dp(26), 1f).apply {
+        strip.addView(View(this).apply { setBackgroundColor(color) }, LinearLayout.LayoutParams(0, -1, 1f).apply {
             setMargins(dp(1), 0, dp(1), 0)
         })
     }
-    card.addView(strip)
-
-    val bottom = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-    }
-    bottom.addView(txt(12f, p.cFg, SuggestionsText.sourceLabel(c, active)), LinearLayout.LayoutParams(0, -2, 1f))
     val label = SuggestionsText.buttonLabel(c, active)
-    if (label != null) {
-        val button = txt(14f, p.cAccent, "[ $label ]")
-        button.apply {
-            minimumHeight = dp(44)
-            gravity = Gravity.CENTER_VERTICAL or Gravity.END
-            setPadding(dp(12), dp(8), 0, dp(8))
-            setOnClickListener {
-                val theme = c.catalog
-                when {
-                    c.source != SuggestionSource.COMMUNITY && c.themeIndex != null -> applySuggestedTheme(c.themeIndex)
-                    theme != null -> showSorairoConfirmDialog(
-                        "Install theme?", SuggestionsText.installConfirm(theme.title), "Install"
-                    ) { installSuggestedTheme(theme, button) }
-                }
-            }
-        }
-        bottom.addView(button)
+    val button = if (label != null) suggestionButton(c, label) else null
+
+    if (stacked) {
+        val top = row()
+        top.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(source.apply { setPadding(dp(8), 0, dp(8), 0) })
+        top.addView(distance)
+        card.addView(top)
+        val bottom = row()
+        bottom.addView(strip, LinearLayout.LayoutParams(0, dp(20), 1f))
+        if (button != null) bottom.addView(button)
+        card.addView(bottom)
+    } else {
+        val top = row()
+        top.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(distance.apply { setPadding(dp(8), 0, 0, 0) })
+        card.addView(top)
+        card.addView(strip, LinearLayout.LayoutParams(-1, dp(18)).apply { setMargins(0, dp(6), 0, dp(2)) })
+        val bottom = row()
+        bottom.addView(source, LinearLayout.LayoutParams(0, -2, 1f))
+        if (button != null) bottom.addView(button)
+        card.addView(bottom)
     }
-    card.addView(bottom)
-    card.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
     return card
+}
+
+/** The one button of a card: apply (one tap) or install & apply (asks first). */
+private fun MainActivity.suggestionButton(c: SuggestionCandidate, label: String): TextView {
+    val button = txt(14f, pal.cAccent, "[ $label ]")
+    button.minimumHeight = dp(44)
+    button.gravity = Gravity.CENTER_VERTICAL or Gravity.END
+    button.setPadding(dp(12), dp(8), 0, dp(8))
+    button.setOnClickListener {
+        val theme = c.catalog
+        when {
+            c.source != SuggestionSource.COMMUNITY && c.themeIndex != null -> applySuggestedTheme(c.themeIndex)
+            theme != null -> showSorairoConfirmDialog(
+                "Install theme?", SuggestionsText.installConfirm(theme.title), "Install"
+            ) { installSuggestedTheme(theme, button) }
+        }
+    }
+    return button
 }
 
 // ------------------------------------------------------------------------------------------------ actions
